@@ -1,0 +1,588 @@
+{
+ "version": "0.1.1",
+ "description": "한국어 소설용 AI 흔적 패턴 사전(F 신호). 범주·심각도·적용 조건·사람 소설 기준 빈도를 함께 적는다. 분류 체계는 im-not-ai(MIT)·Wikipedia Signs of AI writing을 참고했고, 소설용 패턴과 수치는 이 앱 데이터로 다시 맞춘다.",
+ "severity": {
+  "S1": "한 번만 나와도 강한 증거(직접 증거). 서술에서 나올 때만.",
+  "S2": "사람 소설 평균 빈도를 뚜렷이 넘을 때만 점수에 반영.",
+  "S3": "약한 표지. 같은 문단에 다른 범주 흔적이 2개 이상 겹칠 때만 반영."
+ },
+ "context": {
+  "narration": "서술 문장에서만 센다(대사 안은 인물의 말이라 제외)",
+  "dialogue": "대사 안에서만 센다",
+  "any": "어디서나 센다",
+  "outside": "본문 밖 한 줄(머리말·맺음말)이나 서술에서만 센다"
+ },
+ "categories": {
+  "chatbot": "챗봇 잔재",
+  "novel_cliche": "소설 상투구",
+  "translationese": "번역투",
+  "ai_idiom": "AI 관용구",
+  "connective": "기계적 접속사",
+  "structure": "구조·대구",
+  "format": "서식·기호",
+  "hedge": "완곡·형식명사",
+  "human": "사람 신호"
+ },
+ "patterns": [
+  {
+   "id": "CB01",
+   "name": "\"도움이 되셨길 바랍니다\"",
+   "category": "chatbot",
+   "severity": "S1",
+   "context": "outside",
+   "regex": "도움이\\s*되(?:셨|었)?(?:길|기를)\\s*바랍니다",
+   "human_per_k": 0.0,
+   "explain": "챗봇 답변의 맺음말이 본문에 남아 있습니다.",
+   "source": "Wikipedia: Signs of AI writing"
+  },
+  {
+   "id": "CB02",
+   "name": "\"더 자세한 ~ 원하시면\"",
+   "category": "chatbot",
+   "severity": "S1",
+   "context": "outside",
+   "regex": "(?:더\\s*자세한|추가로|다른\\s*버전).{0,15}(?:원하시면|필요하시면|말씀해\\s*주세요)",
+   "human_per_k": 0.0,
+   "explain": "챗봇이 추가 요청을 유도하는 문장입니다.",
+   "source": "Wikipedia: Signs of AI writing"
+  },
+  {
+   "id": "CB03",
+   "name": "\"물론입니다! 아래는\"",
+   "category": "chatbot",
+   "severity": "S1",
+   "context": "outside",
+   "regex": "^(?:물론(?:입니다|이죠)|네[,!]\\s*(?:알겠습니다|좋습니다))[!.]?",
+   "human_per_k": 0.0,
+   "explain": "요청에 답하는 챗봇 도입부입니다.",
+   "source": "Wikipedia: Signs of AI writing"
+  },
+  {
+   "id": "CB04",
+   "name": "\"요청하신 ~ 입니다\"",
+   "category": "chatbot",
+   "severity": "S1",
+   "context": "outside",
+   "regex": "(?:요청하신|말씀하신).{0,20}(?:초안|소설|이야기|글|버전)",
+   "human_per_k": 0.0,
+   "explain": "결과물을 소개하는 챗봇 문장입니다.",
+   "source": "Wikipedia: Signs of AI writing"
+  },
+  {
+   "id": "CB05",
+   "name": "\"아래는/다음은 ~입니다\"",
+   "category": "chatbot",
+   "severity": "S1",
+   "context": "outside",
+   "regex": "^(?:아래는|다음은|이하는).{0,30}(?:입니다|예요|이에요)[.!]?$",
+   "human_per_k": 0.0,
+   "explain": "결과물을 소개하는 챗봇 문장입니다.",
+   "source": "Wikipedia: Signs of AI writing"
+  },
+  {
+   "id": "CB06",
+   "name": "AI 자기 언급",
+   "category": "chatbot",
+   "severity": "S1",
+   "context": "outside",
+   "regex": "(?:AI\\s*(?:언어\\s*)?모델로서|저는\\s*AI|인공지능으로서|제\\s*지식\\s*(?:기준|범위))",
+   "human_per_k": 0.0,
+   "explain": "AI가 스스로를 언급하는 문장입니다.",
+   "source": "Wikipedia: Signs of AI writing"
+  },
+  {
+   "id": "CB07",
+   "name": "서술 속 \"~해 드릴까요?\"",
+   "category": "chatbot",
+   "severity": "S1",
+   "context": "outside",
+   "regex": "(?:이어서|계속|다음\\s*장면|다음\\s*화).{0,15}(?:써|작성해|진행해)\\s*드릴까요",
+   "human_per_k": 0.0,
+   "explain": "후속 작업을 제안하는 챗봇 말투입니다. 대사 안의 \"도와드릴까요?\"는 세지 않습니다.",
+   "source": "Wikipedia: Signs of AI writing"
+  },
+  {
+   "id": "NC01",
+   "name": "\"숨을 들이켰다/삼켰다\"",
+   "category": "novel_cliche",
+   "severity": "S2",
+   "context": "narration",
+   "regex": "숨을\\s*(?:깊이\\s*|크게\\s*)?(?:들이(?:켰|쉬었|마셨)|삼켰|몰아쉬었|죽였)",
+   "human_per_k": 0.08,
+   "explain": "모델 서사에서 반복되는 긴장 반응 클리셰입니다."
+  },
+  {
+   "id": "NC02",
+   "name": "\"심장이 쿵/내려앉다\"",
+   "category": "novel_cliche",
+   "severity": "S2",
+   "context": "narration",
+   "regex": "(?:심장|가슴)이\\s*(?:쿵|철렁|덜컥|내려앉|빠르게\\s*뛰|두근거리기\\s*시작)",
+   "human_per_k": 0.08,
+   "explain": "감정 반응 클리셰입니다."
+  },
+  {
+   "id": "NC03",
+   "name": "\"시간이 멈춘 듯\"",
+   "category": "novel_cliche",
+   "severity": "S2",
+   "context": "narration",
+   "regex": "시간이\\s*(?:멈춘|정지한|느리게\\s*흐르는)\\s*(?:듯|것\\s*같|것처럼)",
+   "human_per_k": 0.02,
+   "explain": "모델이 즐겨 쓰는 순간 묘사입니다."
+  },
+  {
+   "id": "NC04",
+   "name": "\"알 수 없는/묘한 감정\"",
+   "category": "novel_cliche",
+   "severity": "S2",
+   "context": "narration",
+   "regex": "(?:알\\s*수\\s*없는|묘한|형언할\\s*수\\s*없는|설명할\\s*수\\s*없는|이름\\s*모를)\\s*(?:감정|기분|느낌|무언가)",
+   "human_per_k": 0.05,
+   "explain": "감정을 구체 행동 대신 이름 붙여 설명합니다."
+  },
+  {
+   "id": "NC05",
+   "name": "\"무언가가 변했다\"",
+   "category": "novel_cliche",
+   "severity": "S2",
+   "context": "narration",
+   "regex": "무언가가?\\s*(?:변했|달라졌|바뀌었|시작되었)",
+   "human_per_k": 0.02,
+   "explain": "모델 서사에서 반복되는 전환 문장입니다."
+  },
+  {
+   "id": "NC06",
+   "name": "\"그것은 시작에 불과했다\"",
+   "category": "novel_cliche",
+   "severity": "S2",
+   "context": "narration",
+   "regex": "(?:시작에\\s*불과했|시작일\\s*뿐이었|이제\\s*막\\s*시작되었)",
+   "human_per_k": 0.01,
+   "explain": "장면을 맺는 예고형 클리셰입니다."
+  },
+  {
+   "id": "NC07",
+   "name": "\"새로운 장을 여는\"",
+   "category": "novel_cliche",
+   "severity": "S2",
+   "context": "narration",
+   "regex": "(?:새로운|새)\\s*(?:장|막|챕터|페이지)을\\s*(?:여는|열었|열게)",
+   "human_per_k": 0.01,
+   "explain": "추상적인 전환 은유입니다."
+  },
+  {
+   "id": "NC08",
+   "name": "\"가슴이 먹먹/벅차다\"",
+   "category": "novel_cliche",
+   "severity": "S2",
+   "context": "narration",
+   "regex": "(?:가슴|마음)\\s*(?:한켠|깊은\\s*곳)?(?:이|에서)\\s*(?:먹먹|벅차|따뜻해지|뭉클)",
+   "human_per_k": 0.04,
+   "explain": "감정 반응 클리셰입니다."
+  },
+  {
+   "id": "NC09",
+   "name": "\"머릿속이 하얘지다\"",
+   "category": "novel_cliche",
+   "severity": "S2",
+   "context": "narration",
+   "regex": "머릿속이\\s*(?:새\\s*)?하얘",
+   "human_per_k": 0.03,
+   "explain": "감정 반응 클리셰입니다."
+  },
+  {
+   "id": "NC10",
+   "name": "\"목소리가 떨렸다\"",
+   "category": "novel_cliche",
+   "severity": "S3",
+   "context": "narration",
+   "regex": "목소리가\\s*(?:미세하게\\s*|살짝\\s*)?(?:떨렸|흔들렸|갈라졌)",
+   "human_per_k": 0.05,
+   "explain": "감정 반응 클리셰입니다."
+  },
+  {
+   "id": "NC11",
+   "name": "\"눈빛이 흔들렸다\"",
+   "category": "novel_cliche",
+   "severity": "S2",
+   "context": "narration",
+   "regex": "(?:눈빛|눈동자|시선)이\\s*(?:미세하게\\s*|잠시\\s*)?(?:흔들렸|떨렸)",
+   "human_per_k": 0.03,
+   "explain": "감정 반응 클리셰입니다."
+  },
+  {
+   "id": "NC12",
+   "name": "\"희미한 미소\"",
+   "category": "novel_cliche",
+   "severity": "S2",
+   "context": "narration",
+   "regex": "(?:희미한|옅은|씁쓸한|부드러운)\\s*미소",
+   "human_per_k": 0.08,
+   "explain": "모델이 즐겨 쓰는 표정 묘사입니다."
+  },
+  {
+   "id": "NC13",
+   "name": "\"정적이 흘렀다\"",
+   "category": "novel_cliche",
+   "severity": "S2",
+   "context": "narration",
+   "regex": "(?:정적|침묵|고요)이\\s*(?:흘렀|감돌았|내려앉았)",
+   "human_per_k": 0.05,
+   "explain": "장면 전환 클리셰입니다."
+  },
+  {
+   "id": "NC14",
+   "name": "\"공기가 무거워졌다\"",
+   "category": "novel_cliche",
+   "severity": "S2",
+   "context": "narration",
+   "regex": "공기가\\s*(?:무거워|차가워|팽팽해|달라)",
+   "human_per_k": 0.02,
+   "explain": "분위기 묘사 클리셰입니다."
+  },
+  {
+   "id": "NC15",
+   "name": "감정 설명 종결 \"~을 깨달았다/느꼈다\"",
+   "category": "novel_cliche",
+   "severity": "S3",
+   "context": "narration",
+   "regex": "(?:것을|걸|음을)\\s*(?:깨달았|알게\\s*되었|느꼈|실감했)다",
+   "position": "end",
+   "human_per_k": 0.35,
+   "explain": "감정·깨달음을 행동 대신 설명으로 맺습니다. 사람 소설에도 흔해 빈도가 평균보다 높을 때만 셉니다."
+  },
+  {
+   "id": "NC16",
+   "name": "정리문 \"~것이었다/순간이었다\"",
+   "category": "novel_cliche",
+   "severity": "S3",
+   "context": "narration",
+   "regex": "(?:것이었|순간이었|셈이었|때문이었)다[.!]?$",
+   "position": "end",
+   "human_per_k": 0.45,
+   "explain": "뜻을 한 줄로 매끈하게 요약하는 문장입니다. 문단 끝에 올 때 더 강하게 봅니다."
+  },
+  {
+   "id": "NC17",
+   "name": "\"마치 ~처럼/듯\" 비유 밀도",
+   "category": "novel_cliche",
+   "severity": "S3",
+   "context": "narration",
+   "regex": "마치\\s.{1,25}?(?:처럼|듯|같)",
+   "human_per_k": 0.3,
+   "explain": "비유를 일정한 틀로 반복합니다."
+  },
+  {
+   "id": "NC18",
+   "name": "\"~것 같았다\" 추측 종결",
+   "category": "novel_cliche",
+   "severity": "S3",
+   "context": "narration",
+   "regex": "것\\s*같았다[.!]?$",
+   "position": "end",
+   "human_per_k": 0.4,
+   "explain": "서술을 추측으로 흐리게 맺습니다."
+  },
+  {
+   "id": "TR01",
+   "name": "\"~에 있어서\"",
+   "category": "translationese",
+   "severity": "S2",
+   "context": "any",
+   "regex": "(?:에게|에)\\s*있어서",
+   "human_per_k": 0.04,
+   "explain": "영어 in/for의 직역입니다.",
+   "source": "im-not-ai A"
+  },
+  {
+   "id": "TR02",
+   "name": "이중 조사 \"~에서의/으로의/와의\"",
+   "category": "translationese",
+   "severity": "S3",
+   "context": "any",
+   "regex": "(?:에서의|으로의|로의|와의|과의|에의|으로부터의)",
+   "human_per_k": 0.2,
+   "explain": "조사를 겹쳐 명사를 꾸미는 번역투입니다.",
+   "source": "im-not-ai A"
+  },
+  {
+   "id": "TR03",
+   "name": "이중 피동 \"되어지다/보여지다\"",
+   "category": "translationese",
+   "severity": "S2",
+   "context": "any",
+   "regex": "(?:되어지|보여지|불려지|잊혀지|쓰여지|만들어지게\\s*되)",
+   "human_per_k": 0.06,
+   "explain": "피동을 겹친 표현입니다.",
+   "source": "im-not-ai A"
+  },
+  {
+   "id": "TR04",
+   "name": "\"~에 대해(서)\"",
+   "category": "translationese",
+   "severity": "S3",
+   "context": "narration",
+   "regex": "에\\s*대(?:해|하여)서?\\s",
+   "human_per_k": 0.15,
+   "explain": "영어 about의 직역입니다."
+  },
+  {
+   "id": "TR05",
+   "name": "\"~를 통해\"",
+   "category": "translationese",
+   "severity": "S3",
+   "context": "narration",
+   "regex": "(?:을|를)\\s*통(?:해|하여)",
+   "human_per_k": 0.12,
+   "explain": "영어 through의 직역입니다."
+  },
+  {
+   "id": "TR06",
+   "name": "\"~에 의해\" 피동",
+   "category": "translationese",
+   "severity": "S3",
+   "context": "narration",
+   "regex": "에\\s*의(?:해|하여)\\s",
+   "human_per_k": 0.08,
+   "explain": "영어 by 피동의 직역입니다."
+  },
+  {
+   "id": "TR07",
+   "name": "\"~을 가지고 있다\"",
+   "category": "translationese",
+   "severity": "S3",
+   "context": "narration",
+   "regex": "(?:을|를)\\s*가지고\\s*있(?:었|다|는)",
+   "human_per_k": 0.06,
+   "explain": "영어 have의 직역입니다."
+  },
+  {
+   "id": "AI01",
+   "name": "\"결론적으로/종합하면\"",
+   "category": "ai_idiom",
+   "severity": "S2",
+   "context": "narration",
+   "regex": "^(?:결론적으로|종합하면|요약하자면|정리하자면|결국\\s*이\\s*이야기는)",
+   "human_per_k": 0.01,
+   "explain": "정리 표지어. AI 글의 대표 결말입니다.",
+   "source": "im-not-ai D"
+  },
+  {
+   "id": "AI02",
+   "name": "\"중요한 역할을 하다\"",
+   "category": "ai_idiom",
+   "severity": "S2",
+   "context": "narration",
+   "regex": "(?:매우\\s*|중요한\\s*|핵심적인\\s*|큰\\s*)역할을\\s*(?:하|했|한)",
+   "human_per_k": 0.02,
+   "explain": "보고서식 관용구가 소설 서술에 들어왔습니다.",
+   "source": "Wikipedia: Signs of AI writing"
+  },
+  {
+   "id": "AI03",
+   "name": "\"~라고 할 수 있다\"",
+   "category": "ai_idiom",
+   "severity": "S2",
+   "context": "narration",
+   "regex": "(?:라고|이라고)\\s*할\\s*수\\s*있(?:다|습니다|었다)",
+   "human_per_k": 0.03,
+   "explain": "단정을 피하는 해설체 관용구입니다."
+  },
+  {
+   "id": "AI04",
+   "name": "추상명사 세 개 나열",
+   "category": "ai_idiom",
+   "severity": "S2",
+   "context": "narration",
+   "regex": "(?:[가-힣]{1,6}(?:과|와|,)\\s*){2}(?:그리고\\s*)?[가-힣]{1,6}에\\s*(?:대한|관한)\\s*(?:이야기|여정|기록)",
+   "human_per_k": 0.01,
+   "explain": "\"상실과 회복, 그리고 희망에 대한 이야기\" 같은 주제 요약 틀입니다."
+  },
+  {
+   "id": "AI05",
+   "name": "\"매우/정말 + 형용사\" 강조 남용",
+   "category": "ai_idiom",
+   "severity": "S3",
+   "context": "narration",
+   "regex": "(?:매우|무척|대단히)\\s*(?:중요|특별|소중|의미\\s*있)",
+   "human_per_k": 0.05,
+   "explain": "의미를 강조어로 채우는 설명체입니다."
+  },
+  {
+   "id": "CN01",
+   "name": "문두 \"또한/따라서/즉\"",
+   "category": "connective",
+   "severity": "S3",
+   "context": "narration",
+   "regex": "^(?:또한|따라서|즉|그러므로|더불어|아울러)[,\\s]",
+   "position": "start",
+   "human_per_k": 0.1,
+   "explain": "논설문식 접속사로 문장을 엽니다. 절반은 지워도 뜻이 통합니다.",
+   "source": "im-not-ai H"
+  },
+  {
+   "id": "CN02",
+   "name": "문두 \"게다가/결국/하지만\"",
+   "category": "connective",
+   "severity": "S3",
+   "context": "narration",
+   "regex": "^(?:게다가|결국|하지만|그러나|그럼에도)[,\\s]",
+   "position": "start",
+   "human_per_k": 0.6,
+   "explain": "사람 소설에도 흔합니다. 평균보다 뚜렷이 많을 때만 셉니다."
+  },
+  {
+   "id": "ST01",
+   "name": "\"A가 아니라 B\" 대구",
+   "category": "structure",
+   "severity": "S2",
+   "context": "narration",
+   "regex": "(?:이|가)?\\s*아니라\\s*[가-힣]{1,10}(?:이었|였|이다|다)",
+   "human_per_k": 0.06,
+   "explain": "부정 대구로 의미를 강조합니다. 한 글에 여러 번이면 의심합니다.",
+   "source": "im-not-ai C / Wikipedia"
+  },
+  {
+   "id": "ST02",
+   "name": "\"단순한 ~을 넘어\"",
+   "category": "structure",
+   "severity": "S2",
+   "context": "narration",
+   "regex": "단순(?:한|히)\\s*.{1,15}(?:을|를)?\\s*넘어",
+   "human_per_k": 0.01,
+   "explain": "의미를 부풀리는 틀입니다."
+  },
+  {
+   "id": "ST03",
+   "name": "\"~뿐만 아니라 ~도\"",
+   "category": "structure",
+   "severity": "S3",
+   "context": "narration",
+   "regex": "뿐만\\s*아니라",
+   "human_per_k": 0.05,
+   "explain": "병렬 강조 틀입니다."
+  },
+  {
+   "id": "ST04",
+   "name": "자문자답",
+   "category": "structure",
+   "severity": "S3",
+   "context": "narration",
+   "regex": "(?:왜일까|무엇이었을까|어째서일까)\\?\\s*(?:그것은|그건|답은)",
+   "human_per_k": 0.02,
+   "explain": "질문을 던지고 바로 답하는 해설 틀입니다."
+  },
+  {
+   "id": "FM01",
+   "name": "마크다운 서식",
+   "category": "format",
+   "severity": "S2",
+   "context": "outside",
+   "regex": "(?:^#{1,4}\\s|\\*\\*[^*]{1,30}\\*\\*|^[-*]\\s+\\*\\*)",
+   "human_per_k": 0.0,
+   "explain": "챗봇 출력의 마크다운 서식이 남아 있습니다. (1.0.3: 사람이 쓴 제목·공지·작가의 말에도 쓰이므로 직접 증거가 아닌 참고 신호로 낮춤)"
+  },
+  {
+   "id": "FM02",
+   "name": "줄표(—) 남용",
+   "category": "format",
+   "severity": "S3",
+   "context": "narration",
+   "regex": "\\s—\\s",
+   "human_per_k": 0.1,
+   "explain": "영어식 줄표 삽입이 잦습니다."
+  },
+  {
+   "id": "FM03",
+   "name": "서술 속 이모지",
+   "category": "format",
+   "severity": "S3",
+   "context": "narration",
+   "regex": "[\\U0001F300-\\U0001FAFF\\u2600-\\u27BF]",
+   "human_per_k": 0.02,
+   "explain": "서술 문장에 이모지가 들어 있습니다."
+  },
+  {
+   "id": "HG01",
+   "name": "\"어떤 의미에서/~인 셈\"",
+   "category": "hedge",
+   "severity": "S3",
+   "context": "narration",
+   "regex": "(?:어떤\\s*의미에서|어찌\\s*보면|인\\s*셈이)",
+   "human_per_k": 0.06,
+   "explain": "단정을 미루는 완곡 표현입니다."
+  },
+  {
+   "id": "HG02",
+   "name": "\"~수밖에 없었다\" 단정 해설",
+   "category": "hedge",
+   "severity": "S3",
+   "context": "narration",
+   "regex": "수밖에\\s*없었다[.!]?$",
+   "position": "end",
+   "human_per_k": 0.15,
+   "explain": "필연을 해설하는 맺음입니다."
+  },
+  {
+   "id": "HU01",
+   "name": "구어 축약·인터넷 말투",
+   "category": "human",
+   "severity": "S2",
+   "context": "any",
+   "regex": "(?:근데|걍|암튼|어쨌든간|ㅋㅋ|ㅎㅎ|ㅠㅠ|ㄷㄷ|존나|졸라|쩔어|개(?:웃|빡|좋))",
+   "human_per_k": 0.5,
+   "explain": "사람 글에서 흔한 구어 표현입니다(감점 요인)."
+  },
+  {
+   "id": "HU02",
+   "name": "감탄사·욕설",
+   "category": "human",
+   "severity": "S2",
+   "context": "any",
+   "regex": "(?:^|\\s)(?:아이고|어휴|에휴|젠장|제길|빌어먹을|씨[발팔]|헐|으악|에잇)",
+   "human_per_k": 0.3,
+   "explain": "인물의 거친 감정 표현입니다(감점 요인)."
+  },
+  {
+   "id": "HU03",
+   "name": "말줄임표 남발·비표준 부호",
+   "category": "human",
+   "severity": "S3",
+   "context": "any",
+   "regex": "(?:\\.{4,}|[?!]{3,}|~{2,}|\\.\\.(?!\\.))",
+   "human_per_k": 0.8,
+   "explain": "사람 글에 흔한 부호 습관입니다(감점 요인)."
+  },
+  {
+   "id": "HU04",
+   "name": "화자·작가 개입",
+   "category": "human",
+   "severity": "S2",
+   "context": "any",
+   "regex": "(?:독자\\s*여러분|작가의\\s*말|작가\\s*왈|오늘은\\s*여기까지|다음\\s*화에\\s*계속|연재\\s*(?:늦어|쉬어))",
+   "human_per_k": 0.05,
+   "explain": "연재 작가의 개입 문구입니다(감점 요인)."
+  },
+  {
+   "id": "HU05",
+   "name": "의성·의태어 반복",
+   "category": "human",
+   "severity": "S3",
+   "context": "any",
+   "regex": "([가-힣]{1,2})\\1{2,}",
+   "human_per_k": 0.5,
+   "explain": "\"쿵쿵쿵\", \"덜덜덜\" 같은 반복입니다(감점 요인)."
+  },
+  {
+   "id": "HU06",
+   "name": "띄어쓰기·맞춤법 흔들림",
+   "category": "human",
+   "severity": "S3",
+   "context": "any",
+   "regex": "(?:않되|안돼서는|몇일|어의없|금새|왠만|오랫만|역활|되요|할께|할꺼|웬지)",
+   "human_per_k": 0.2,
+   "explain": "사람 글에 흔한 표기 실수입니다(감점 요인)."
+  }
+ ]
+}
