@@ -69,6 +69,49 @@ def _checked(text: str, enc: str) -> str:
     return text
 
 
+# Windows CP949의 사용자 정의 영역은 Python cp949에 매핑이 없지만 유효한
+# 이중 바이트다. Windows/ICU 매핑과 동일하게 PUA 문자로 보존한다.
+def _cp949_private_use(error):
+    if isinstance(error, UnicodeDecodeError):
+        i = error.start
+        pair = error.object[i:i + 2]
+        if len(pair) == 2 and pair[0] in (0xc9, 0xfe) and 0xa1 <= pair[1] <= 0xfe:
+            return chr(0xe000 + (94 if pair[0] == 0xfe else 0) + pair[1] - 0xa1), i + 2
+    raise error
+
+
+codecs.register_error("ydetect_cp949_pua", _cp949_private_use)
+
+
+def _decode_codec(raw: bytes, enc: str) -> str:
+    return raw.decode(enc, "ydetect_cp949_pua" if enc == "cp949" else "strict")
+
+
+_COMMON_KO = frozenset("이다는의에고을를가한하지서로으기도사대수리자어아나게그니인일해있시내었것들정면만보라거요말았주우소오전")
+_HANGUL = re.compile(r"[가-힣]")
+_NONASCII = re.compile(r"[^\x00-\x7f\s]")
+
+
+def _strong_korean(text: str) -> bool:
+    """클린리더의 자주 쓰는 한글 검사를 참고하되 한국어 복구 후보는 더 보수적으로 인정."""
+    sample = text if len(text) <= 100000 else text[:50000] + text[-50000:]
+    nonascii = len(_NONASCII.findall(sample))
+    han = _HANGUL.findall(sample)
+    return (len(han) >= 40 and len(han) >= .8 * nonascii
+            and sum(c in _COMMON_KO for c in han) >= .22 * len(han))
+
+
+def _possible_damaged_korean(raw: bytes) -> bool:
+    # 후보를 비교하기 위한 진단 전용. U+FFFD로 대체된 글을 판독/저장하지 않는다.
+    # 정상 한국어의 극소수 손상으로 전체가 중국어로 바뀌는 것을 막는다.
+    for enc in ("utf-8", "cp949"):
+        t = raw.decode(enc, "replace")
+        bad = t.count("\ufffd")
+        if 0 < bad <= max(3, len(t) // 100) and _strong_korean(t):
+            return True
+    return False
+
+
 def _decode(raw: bytes, encoding: str = "auto") -> tuple[str, str]:
     """명확한 BOM을 먼저 처리하고, NUL 구조를 가진 무BOM 유니코드를 UTF-8/CP949보다 먼저 확인한다.
     일반 UTF-8/CP949 파일은 기존 빠른 경로 유지. 모호한 레거시 인코딩은 수동 지정이 필요할 수 있다.
@@ -78,7 +121,7 @@ def _decode(raw: bytes, encoding: str = "auto") -> tuple[str, str]:
         raise DecodeError("지원하지 않는 인코딩입니다.")
     if encoding != "auto":
         try:
-            txt = raw.decode(encoding)
+            txt = _decode_codec(raw, encoding)
             # endian을 직접 지정했을 때도 파일 맨 앞의 해당 BOM만 제거한다.
             for bom, enc in _BOMS:
                 if raw.startswith(bom) and (encoding == enc or
@@ -136,18 +179,32 @@ def _decode(raw: bytes, encoding: str = "auto") -> tuple[str, str]:
                 pass
         raise DecodeError("NUL 문자가 있는 파일의 인코딩이 불확실합니다. UTF-16/32 LE 또는 BE를 지정해 다시 판독하세요.")
 
-    for enc in ("utf-8", "cp949"):
-        try:
-            return _checked(raw.decode(enc), enc), enc
-        except (UnicodeError, DecodeError):
-            pass
+    try:
+        return _checked(raw.decode("utf-8"), "utf-8"), "utf-8"
+    except (UnicodeError, DecodeError):
+        pass
+    korean = None
+    try:
+        korean = _checked(_decode_codec(raw, "cp949"), "cp949")
+        if _strong_korean(korean):
+            return korean, "cp949"
+    except (UnicodeError, DecodeError):
+        pass
+    if korean is None and _possible_damaged_korean(raw):
+        raise DecodeError("한국어 원문으로 보이지만 일부 바이트가 손상되었거나 인코딩이 섞여 있습니다. 원본을 보존하고 인코딩을 확인하세요. 중국어 등으로 임의 변환하지 않았습니다.")
     try:
         from charset_normalizer import from_bytes
         best = from_bytes(raw).best()
         if best is not None:
-            return _checked(raw.decode(best.encoding), best.encoding), best.encoding
+            candidate = _checked(_decode_codec(raw, best.encoding), best.encoding)
+            # 정상 한글의 짧은 문장/한자 병기는 기존 CP949 우선 정책 유지.
+            # 자주 쓰이는 한글이 부족하고 다른 언어 후보의 일관성이 명확할 때만 비교 후보 사용.
+            if korean is None or best.encoding == "cp949" or best.coherence >= .15:
+                return candidate, best.encoding
     except (UnicodeError, DecodeError, LookupError, ImportError):
         pass
+    if korean is not None:
+        return korean, "cp949"
     raise DecodeError("텍스트 인코딩을 확인하지 못했습니다. 파일의 인코딩을 지정해 다시 판독하세요.")
 
 

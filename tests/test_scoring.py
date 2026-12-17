@@ -37,6 +37,27 @@ class ScoringTests(unittest.TestCase):
         t=("나는 골목을 걸어갔다.\n\n"*12)+"아래는 요청하신 소설입니다. 도움이 되셨길 바랍니다!"
         r=self.an.analyze_document(document_from_text(t))
         self.assertGreater(r["summary"]["direct_evidence"],0)
+    def test_metadata_isolated_from_all_body_analysis(self):
+        body = ("그는 정원에 들어서서 창가를 바라봤다. 바람이 불어 종이들이 날아갔다.\n\n" * 20)
+        meta = "[작품 소개]\n제99화 가짜 제목\n" + "中国小说故事" * 2000 + "\n[소개 끝]\n[간략 요약]\n그는 길을 떠났다.\n[요약 끝]\n"
+        orig = self.an.analyze_document(document_from_text(body))
+        got = self.an.analyze_document(document_from_text(meta + body))
+        for key in ("language", "summary"):
+            self.assertEqual(orig[key], got[key])
+        self.assertEqual(got["stats"]["body_chars"], orig["stats"]["body_chars"])
+        self.assertEqual(got["stats"]["trace_per_k"], orig["stats"]["trace_per_k"])
+        self.assertEqual(len(got["units"]), len(orig["units"]))
+        self.assertGreater(got["stats"]["excluded_chars"], 0)
+        self.assertNotIn("제99화 가짜 제목", [c["title"] for c in got["chapters"]])
+        malformed = self.an.analyze_document(document_from_text("[작품 소개]\n" + body))
+        self.assertEqual(malformed["stats"]["excluded_chars"], 0)
+    def test_translation_alternative_matches_unfiltered(self):
+        from ydetect.pipeline import Options
+        text = ("그는 심호흡을 했다. 그것은 마치 꿈처럼 느껴졌다. 그의 눈빛에는 깊은 슬픔이 담겨 있었다.\n\n" * 12)
+        a = self.an.analyze_document(document_from_text(text))
+        b = Analyzer(Options(translation_mode=True)).analyze_document(document_from_text(text))
+        self.assertEqual(a["summary"]["ai_rate"], b["summary"]["alt_rate"])
+        self.assertEqual(a["summary"]["verdict"], b["summary"]["alt_verdict"])
     def test_calibration_one_class_refused(self):
         from ydetect.cli import main
         with tempfile.TemporaryDirectory() as d:

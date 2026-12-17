@@ -894,7 +894,8 @@ function renderScore(){
     `${fmt(ns)}문장 가운데 ${fmt(st.suspicious_sentences)}문장이 AI 쪽으로 보이는 구간에 있습니다.`;
   const units=res.units.filter(u=>u.verdict!=="unknown");
   const nAi=units.filter(u=>u.verdict==="ai").length, nMx=units.filter(u=>u.verdict==="mixed").length;
-  $("#vChk").innerHTML=`✓ 글 전체 <b>${fmt(st.chars)}자</b>를 <b>${fmt(units.length)}개 구간</b>으로 나눠 판독 · AI 쪽 구간 <b>${nAi}</b> · 혼합 구간 <b>${nMx}</b> · 흔적 표현 <b>${fmt(st.trace_hits)}건</b>${st.trace_per_k!=null?` <span data-tip="글 길이와 상관없이 비교할 수 있는 빈도입니다.&#10;사람 소설 평균은 흔적 표현 사전에 적어 둔 기준값의 합입니다.">(1000자당 ${st.trace_per_k}건 · 사람 소설 평균 약 ${st.trace_base_per_k}건)</span>`:""} · 사람 신호 <b>${fmt(st.human_signals)}건</b>`;
+  $("#vChk").innerHTML=`✓ 본문 <b>${fmt(st.body_chars??st.chars)}자</b> · 판독 완료 <b>${fmt(units.length)}개 구간</b> · AI 쪽 구간 <b>${nAi}</b> · 혼합 구간 <b>${nMx}</b> · 흔적 표현 <b>${fmt(st.trace_hits)}건</b>${st.trace_per_k!=null?` <span data-tip="글 길이와 상관없이 비교할 수 있는 빈도입니다.&#10;사람 소설 평균은 흔적 표현 사전에 적어 둔 기준값의 합입니다.">(1000자당 ${st.trace_per_k}건 · 사람 소설 평균 약 ${st.trace_base_per_k}건)</span>`:""} · 사람 신호 <b>${fmt(st.human_signals)}건</b>`;
+  if(st.excluded_chars>0)$("#vChk").innerHTML+=`<div class="rnote">번역기 작품 소개·간략 요약 ${fmt(st.excluded_chars)}자 제외 (본문 언어·점수·빈도에서 제외)</div>`;
   const ev=s.rate_evidence, sy=s.rate_style, ss=s.share_suspect, su=s.share_unknown;
   const pc1=x=>x==null?"-":(x>0&&x<0.01?"1% 미만":Math.round(x*100)+"%");
   $("#vChk").innerHTML+=(p!=null)?`<div class="rbreak"><span><i style="background:var(--ai-s)"></i>AI 의심 구간 비중 <b>${pc1(ss)}</b> <span class="muted">(AI·혼합 판정 구간의 글자 비중)</span></span>

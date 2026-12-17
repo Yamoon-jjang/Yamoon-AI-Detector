@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>글탐정 · 야문 AI 문장 판독기 v1.0.6 사용 설명서</title>
+<title>글탐정 · 야문 AI 문장 판독기 v1.0.7 사용 설명서</title>
 <style>
   :root{
     --bg:#ffffff; --panel:#f6f8fb; --line:#e5e7eb; --text:#1f2937; --muted:#4b5563;
@@ -71,7 +71,7 @@
 <header><div class="in">
   <div class="logo" aria-hidden="true">야</div>
   <div>
-    <h1>글탐정 <span style="font-size:20px;font-weight:600;color:var(--muted)">· 야문 AI 문장 판독기 v1.0.6</span></h1>
+    <h1>글탐정 <span style="font-size:20px;font-weight:600;color:var(--muted)">· 야문 AI 문장 판독기 v1.0.7</span></h1>
     <p style="margin:2px 0 0;font-weight:700">사용 설명서</p>
     <p>한국어 소설 속 AI 문장을 근거와 함께 찾아내는 Windows 프로그램 · 2026년 12월</p>
   </div>
@@ -132,7 +132,7 @@
 
 <h2 id="start">2. 설치와 첫 실행</h2>
 <ol>
-<li>받은 압축 파일(<code>Yamoon-AI-Detector-v1.0.6-Windows-Portable.zip</code>)을 원하는 곳에 풉니다. <b>설치는 필요 없습니다.</b></li>
+<li>받은 압축 파일(<code>Yamoon-AI-Detector-v1.0.7-Windows-Portable.zip</code>)을 원하는 곳에 풉니다. <b>설치는 필요 없습니다.</b></li>
 <li><code>야문AI판독기.exe</code>를 더블클릭합니다.</li>
 <li>화면은 기본 브라우저(크롬 또는 Edge)의 <b>앱 창</b>(주소창 없는 창)으로 열립니다. 평소 쓰는 브라우저와 분리된 전용 설정을 쓰므로 계정 로그인·동기화·즐겨찾기와 섞이지 않습니다.</li>
 <li>창을 닫으면 판독기도 함께 끝납니다.</li>
@@ -424,7 +424,7 @@ Windows가 <b>"Windows의 PC 보호"</b> 창을 띄우면 <span class="btn">추�
 <tr><td>브라우저 로그인·동기화 안내가 뜸</td><td>판독기를 닫고 <code>창설정_chrome</code> 또는 <code>창설정_edge</code> 폴더를 지운 뒤 다시 실행하세요.</td></tr>
 <tr><td>"Windows의 PC 보호" 창</td><td><span class="btn">추가 정보</span> → <span class="btn">실행</span></td></tr>
 <tr><td>한글인데 한국어 아님 / 판독 불가</td><td>읽은 인코딩을 확인하세요. 한글 자모·줄바꿈은 분석용 사본에서만 정규화됩니다. 실제 한국어 비중이 낮거나 구간이 너무 짧으면 정상적으로 판독 불가가 될 수 있습니다.</td></tr>
-<tr><td>글자가 깨져 보임</td><td>TXT 파일을 선택한 뒤 실제 인코딩을 수동 지정하고 다시 판독하세요. UTF-16/32는 LE·BE를 확인하세요. 자동으로 판단할 수 없는 레거시 인코딩이 있습니다. 필요하면 원본이 아닌 복사본을 UTF-8로 변환해 사용하세요.</td></tr>
+<tr><td>글자가 깨져 보임</td><td>TXT 파일을 선택한 뒤 실제 인코딩을 수동 지정하고 다시 판독하세요. UTF-16/32는 LE·BE를 확인하세요. Windows CP949 사용자 정의 문자를 보존하여 읽습니다. 자동으로 판단할 수 없는 레거시 인코딩이 있습니다. 필요하면 원본이 아닌 복사본을 UTF-8로 변환해 사용하세요.</td></tr>
 <tr><td>회차가 하나로 나옴</td><td>회차 제목이 "제12장", "第12章", "Chapter 12", "12화" 같은 형식인지 보세요. 특이한 형식이면 알려 주세요.</td></tr>
 <tr><td>판독 중지가 늦음</td><td>확인 창에서 <span class="btn">판독 중지</span>를 누르면 1~2초 안에 멈춥니다. 오래 멈추지 않으면 창을 닫았다가 다시 여세요.</td></tr>
 <tr><td>결과 폴더가 너무 커짐</td><td><span class="btn">정보</span> → <span class="btn">결과 내역 비우기</span>(15-2)</td></tr>
@@ -480,6 +480,11 @@ Windows가 <b>"Windows의 PC 보호"</b> 창을 띄우면 <span class="btn">추�
 </table></div>
 
 <h2 id="history">23. 버전 기록</h2>
+<div class="box"><b>1.0.7</b> (2026-12-17)<br>
+· Windows CP949 사용자 정의 문자를 보존하여 정상 한글 파일의 중국어 오인코딩 수정. 손상 가능성이 높은 한국어 파일은 다른 인코딩으로 임의 판독하지 않고 안내합니다.<br>
+· 완전한 독립 표시 줄로 둘러싸인 작품 소개·간략 요약은 언어 판별, 회차, 흔적 및 점수에서 제외하고 제외 글자 수를 표시합니다.<br>
+· 번역 소설에서 제외한 흔적과 미반영 흔적은 문장 참고 점수에 더하지 않으며, 번역문 그대로 참고 판정은 번역 소설 끔과 일치하도록 보완합니다.<br>
+· 기본 임시 프로필과 가중치는 그대로 유지합니다.</div>
 <div class="box"><b>1.0.6</b> (2026-12-17)<br>
 · UTF-8·CP949·EUC-KR 및 BOM/무BOM UTF-16·UTF-32, 파일별 수동 인코딩 지정 및 명확한 오류 안내<br>
 · 한글 자모, 줄바꿈, EPUB 본문 순서·문자 참조, 비BMP 문자(이모지 등) 원문 강조 위치 보정<br>

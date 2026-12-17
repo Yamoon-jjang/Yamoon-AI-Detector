@@ -40,6 +40,26 @@ class EncodingTests(unittest.TestCase):
                     for key in ("units", "marks", "language", "paragraphs", "summary"):
                         self.assertEqual(got[key], expected[key], key)
                     self.assertEqual(path.read_bytes(), data)
+    def test_windows_cp949_private_use(self):
+        # 실제 제보에서 발견된 Windows 사용자 정의 문자. 소설 내용은 사용하지 않음.
+        before = ("할머니는 편지를 접고 손주에게 다가갔다.\r\n" * 50).encode("cp949")
+        after = ("창밖으로 노을이 비쳐 들어왔다.\r\n" * 50).encode("cp949")
+        raw = before + b"\xc9\xbf" + after
+        expected = before.decode("cp949") + "\ue01e" + after.decode("cp949")
+        for enc in ("auto", "cp949"):
+            self.assertEqual(_decode(raw, enc), (expected, "cp949"))
+        for lead, base in ((0xc9, 0xe000), (0xfe, 0xe05e)):
+            pairs = b"".join(bytes((lead, i)) for i in range(0xa1, 0xff))
+            self.assertEqual(_decode(pairs, "cp949")[0], "".join(chr(base+i) for i in range(94)))
+        with self.assertRaises(DecodeError):
+            _decode(before + b"\x81\x40" + after)
+    def test_legacy_foreign_not_misread_as_korean(self):
+        for enc, sentence in (("gb18030", "这是一本中国小说。这个故事讲述了一个年轻人在大城市里寻找自己的生活。他走在街上，看见朋友正在等待他。"),
+                              ("euc-jp", "これは日本語の小説です。彼女は駅の前で友人を待っていた。雨が降っていたので、傘を開いて歩き出した。")):
+            data = sentence * 20
+            text, _ = _decode(data.encode(enc))
+            self.assertEqual(text, data)
+            self.assertFalse(is_korean(text)[0])
     def test_wide_boms(self):
         for bom, enc in ((codecs.BOM_UTF16_BE, "utf-16-be"), (codecs.BOM_UTF32_BE, "utf-32-be")):
             self.assertEqual(_decode(bom + TEXT.encode(enc))[0], TEXT)

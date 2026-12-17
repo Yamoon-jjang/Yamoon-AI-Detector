@@ -86,24 +86,38 @@ def _kiwi():
 META_BLOCKS = (("[작품 소개]", "[소개 끝]"), ("[간략 요약]", "[요약 끝]"))
 
 
-def _meta_paragraphs(text: str, para_spans) -> set:
-    """[작품 소개]…[소개 끝], [간략 요약]…[요약 끝] 사이(표시 줄 포함)의 문단 번호.
-    끝 표시가 없으면 아무것도 빼지 않는다(본문을 잘못 뺄 위험을 막음). 글 앞쪽 5% 안에서만 찾는다."""
-    out: set = set()
+def _meta_ranges(text: str) -> list[tuple[int, int]]:
+    """번역기/클린리더의 독립된 표시 줄과 맞춘다. 경계가 완전할 때만 제외."""
+    markers = {head: tail for head, tail in META_BLOCKS}
+    pattern = re.compile(r"^[ \t]*(\[작품 소개\]|\[간략 요약\]|\[소개 끝\]|\[요약 끝\])[ \t]*$", re.M)
     limit = max(20000, len(text) // 20)
-    k = 0
-    while k < len(para_spans) and para_spans[k][0] < limit:
-        head = text[para_spans[k][0]:para_spans[k][1]].lstrip()
-        blk = next((b for b in META_BLOCKS if head.startswith(b[0])), None)
-        if blk:
-            j = k
-            while j < len(para_spans) and blk[1] not in text[para_spans[j][0]:para_spans[j][1]] and j - k < 400:
-                j += 1
-            if j < len(para_spans) and blk[1] in text[para_spans[j][0]:para_spans[j][1]]:
-                out.update(range(k, j + 1))
-                k = j
-        k += 1
+    out = []
+    head = None
+    for m in pattern.finditer(text, 0, min(len(text), limit + 40000)):
+        key = m.group(1)
+        if key in markers:
+            head = (m.start(), markers[key]) if m.start() < limit else None
+        elif head:
+            a, tail = head
+            if key == tail and m.end() - a <= 40000 and text.count("\n", a, m.end()) <= 400:
+                out.append((a, m.end()))
+            head = None
     return out
+
+
+def prepare_spans(text: str):
+    """본문의 문단 구분 방식은 소개·요약의 줄 수와 무관하게 결정한다."""
+    body_ranges = []
+    spans = []
+    pos = 0
+    for a, b in _meta_ranges(text) + [(len(text), len(text))]:
+        if pos < a:
+            body_ranges.append((pos, a))
+            spans.extend((pos + x, pos + y, False) for x, y in split_paragraphs(text[pos:a]))
+        if a < b:
+            spans.extend((a + x, a + y, True) for x, y in split_paragraphs(text[a:b]))
+        pos = b
+    return spans, body_ranges
 
 
 def is_chapter_title(line: str) -> bool:
@@ -312,7 +326,7 @@ def _mark_dialogue(text: str, spans: list[tuple[int, int, str]], base: int) -> l
     return res
 
 
-def segment(text: str, min_unit_chars: int = 300, progress=None, quick: bool = False) -> Segmented:
+def segment(text: str, min_unit_chars: int = 300, progress=None, quick: bool = False, prepared=None) -> Segmented:
     """progress(완료 문단 수, 전체 문단 수, 지금 문단 글): 큰 글에서 진행 표시와 중지 확인에 쓴다.
     progress가 예외를 내면(중지) 그대로 위로 올라가 나누기를 멈춘다."""
     chapters: list[Chapter] = []
@@ -321,13 +335,14 @@ def segment(text: str, min_unit_chars: int = 300, progress=None, quick: bool = F
 
     cur_ch = Chapter(0, "(머리)", 0, 0)
     chapters.append(cur_ch)
-    para_spans = split_paragraphs(text)
+    prepared = prepare_spans(text) if prepared is None else prepared
+    para_spans = [(a, b) for a, b, _ in prepared[0]]
     # quick: 한국어가 아닌 글 등 판정하지 않을 글 — 형태소 분석 없이 문장부호로만 나눈다(화면 표시용)
-    meta = _meta_paragraphs(text, para_spans)
+    meta = {i for i, (_, _, excluded) in enumerate(prepared[0]) if excluded}
     analyzed = {} if quick else _batch_sentences(text, [sp if i not in meta else (sp[0], sp[0]) for i, sp in enumerate(para_spans)], progress)
     for k, (a, b) in enumerate(para_spans):
         ptext = text[a:b]
-        if is_chapter_title(ptext):
+        if k not in meta and is_chapter_title(ptext):
             cur_ch.end = a
             title = " ".join(x.strip() for x in ptext.split("\n") if x.strip() and not DECOR_RE.match(x))
             cur_ch = Chapter(len(chapters), title or ptext.strip(), a, a)

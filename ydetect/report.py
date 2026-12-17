@@ -39,6 +39,9 @@ def _doc_view(res: dict, original: str) -> str:
     out = []
     for p in res["paragraphs"]:
         a, b = p["start"], p["end"]
+        if p.get("excluded"):
+            out.append(f'<div class="para" id="p{p["index"]}" style="opacity:.6"><span class="pb">제외</span><div class="pt">{_e(original[a:b])}</div></div>')
+            continue
         u = unit_of_para.get(p["index"])
         prob = u["prob"] if u and u["verdict"] != "unknown" else 0.0
         pieces, pos = [], a
@@ -105,6 +108,8 @@ def render(res: dict, original: str) -> str:
     st = res["stats"]
     chips = [f"{st['chars']:,}자", f"회차 {st['chapters']}", f"문단 {st['paragraphs']}", f"문장 {st['sentences']}",
              f"의심 문장 {st['suspicious_sentences']}개", f"탐지 표현 {st['trace_hits']}건", f"사람 신호 {st['human_signals']}건"]
+    if st.get("excluded_chars", 0):
+        chips.append(f"번역기 소개·요약 제외 {st['excluded_chars']:,}자")
     chips.append(f"인코딩: {res.get('encoding', '-')}")
     if s.get("coverage") is not None:
         chips.append(f"판독 범위 {s['coverage'] * 100:.1f}% (분석 구간의 글자 기준)")

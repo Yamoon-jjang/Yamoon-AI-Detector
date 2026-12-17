@@ -15,7 +15,7 @@ from . import __version__
 from .combine import (LABELS, Profile, VERDICT_KO, aggregate, change_points, reasons,
                       score_unit, sigmoid, verdict)
 from .reader import Document, read_document
-from .segment import segment
+from .segment import segment, prepare_spans
 from .signals import lm as lm_sig
 from .signals import ngram as ngram_sig
 from .signals import stylometry
@@ -131,12 +131,15 @@ class Analyzer:
                 cur["stage"], cur["t"] = stage, now
             return outer(x, stage, *a)
         rep(0.0, "read")
-        lang_ok, hangul_ratio = is_korean(doc.text)
+        prepared = prepare_spans(doc.text)
+        ranges = prepared[1]
+        body = doc.text if ranges == [(0, len(doc.text))] else "\n".join(doc.text[a:b] for a, b in ranges)
+        lang_ok, hangul_ratio = is_korean(body)
         rep(0.02, "segment", 0, 0, _snip(doc.text))
         # 한국어가 아니면 형태소 분석·문체·흔적 계산을 건너뛴다(판정하지 않으므로). 문서 보기용으로만 나눈다.
         seg = segment(doc.text, self.profile.data.get("min_unit_chars", 300),
                       lambda k, n, t: rep(0.02 + 0.03 * k / max(1, n), "segment", 0, 0, _snip(t)),
-                      quick=not lang_ok)
+                      quick=not lang_ok, prepared=prepared)
         rep(0.05, "segment", 0, len(seg.units))
         if lang_ok:
             feats, pres = self.unit_features(doc, seg, rep)
@@ -150,6 +153,7 @@ class Analyzer:
         alt_units = []          # 번역 소설 설정일 때: 번역 문체를 빼지 않고 본 점수(AI 번역·교정 여부 참고용)
         neutral = tuple(self.profile.data.get("translation_neutral", [])) if self.opts.translation_mode else ()
         n_units = max(1, len(seg.units))
+        excluded = {"translationese"} if self.opts.translation_mode else set()
         for k, (u, f) in enumerate(zip(seg.units, feats)):
             if k % 100 == 0:
                 rep(0.88 + 0.1 * k / n_units, "verdict", len(seg.units), len(seg.units))
@@ -170,7 +174,12 @@ class Analyzer:
             if neutral:
                 ua = score_unit(f, self.profile, ())
                 va = "unknown" if v == "unknown" else verdict(ua.prob, u.chars, self.profile, sens, ua)
-                alt_units.append({"chars": u.chars, "prob": ua.prob, "raw_prob": ua.prob, "verdict": va})
+                alt_raw = ua.prob
+                if va == "human" and ua.prob >= th["mixed"]:
+                    ua.prob = min(ua.prob, round(th["mixed"] * 0.75, 3))
+                elif va == "mixed" and ua.prob >= th["ai"]:
+                    ua.prob = min(ua.prob, round((th["mixed"] + th["ai"]) / 2, 3))
+                alt_units.append({"chars": u.chars, "prob": ua.prob, "raw_prob": alt_raw, "verdict": va})
             units_out.append({
                 "index": u.idx, "chapter": u.chapter, "paragraphs": u.paragraphs,
                 "start": doc.to_original(u.start), "end": doc.to_original(u.end),
@@ -190,7 +199,7 @@ class Analyzer:
             delta = (u["prob"] - sum(nb) / len(nb)) if nb and u["verdict"] != "unknown" else None
             names = [pattern_info(self.pdict, h.pid).name
                      for p in u["paragraphs"] for h in hits_by_para.get(p, []) if h.counted
-                     and pattern_info(self.pdict, h.pid).category != "human"]
+                     and pattern_info(self.pdict, h.pid).category not in excluded | {"human"}]
             u["reasons"] = reasons(us, u["features"], self.profile, names, delta) if u["verdict"] != "unknown" else ["판독 가능한 한국어 구간의 길이·조건을 충족하지 못했습니다."]
 
         has_direct = bool(pres and pres.direct_evidence) and lang_ok
@@ -224,7 +233,8 @@ class Analyzer:
             adj = 0.0
             for h in hits_by_sent.get(si, []):
                 cat = pattern_info(self.pdict, h.pid).category
-                adj += (-0.6 if cat == "human" else 0.6) * min(h.weight, 3.0) * (1 if h.counted else 0.4)
+                if h.counted and cat not in excluded:
+                    adj += (-0.6 if cat == "human" else 0.6) * min(h.weight, 3.0)
             sent_out.append({"index": si, "para": s.para, "dialogue": s.dialogue,
                              "start": doc.to_original(s.start), "end": doc.to_original(s.end),
                              "prob": sigmoid(lg + adj) if u and u["verdict"] != "unknown" else None})
@@ -237,7 +247,6 @@ class Analyzer:
             groups: dict[str, list] = {}
             for h in pres.hits:
                 groups.setdefault(h.pid, []).append(h)
-            excluded = {"translationese"} if self.opts.translation_mode else set()
             total_w = sum(h.weight for h in pres.hits if h.counted
                           and pattern_info(self.pdict, h.pid).category not in excluded | {"human"}) or 1
             for pid, hs in groups.items():
@@ -275,6 +284,8 @@ class Analyzer:
         sus_units = {p for u in units_out if u["verdict"] in ("ai", "mixed") for p in u["paragraphs"]}
         n_sent = sum(1 for s in sent_out if s["prob"] is not None)
         n_sus = sum(1 for s in sent_out if s["para"] in sus_units and s["prob"] is not None and s["prob"] >= 0.6)
+        body_chars = sum(len(re.sub(r"\s", "", p.text)) for p in seg.paragraphs if not p.excluded)
+        excluded_chars = sum(len(re.sub(r"\s", "", p.text)) for p in seg.paragraphs if p.excluded)
         return {
             "schema": RESULT_SCHEMA,
             "app_version": __version__,
@@ -287,7 +298,7 @@ class Analyzer:
             "options": {"sensitivity": sens, "translation_mode": self.opts.translation_mode},
             "thresholds": self.profile.thresholds(sens),
             "language": {"korean": lang_ok, "hangul_ratio": round(hangul_ratio, 3)},
-            "stats": {"chars": len(re.sub(r"\s", "", doc.text)), "paragraphs": len(seg.paragraphs),
+            "stats": {"chars": len(re.sub(r"\s", "", doc.text)), "paragraphs": len(seg.paragraphs), "body_chars": body_chars, "excluded_chars": excluded_chars,
                       "sentences": len(seg.sentences), "chapters": len(seg.chapters),
                       "units": len(seg.units), "invisible_removed": doc.removed_invisible,
                       "suspicious_sentences": n_sus, "judged_sentences": n_sent,
@@ -295,7 +306,7 @@ class Analyzer:
                       "human_signals": sum(t["count"] for t in traces if t["category"] == "human"),
                       # 길이와 상관없이 비교할 수 있게 1000자당 빈도와 사람 소설 평균을 함께 둔다
                       "trace_per_k": round(sum(t["count"] for t in traces if t["category"] != "human")
-                                           * 1000 / max(1, len(doc.text)), 2),
+                                           * 1000 / max(1, body_chars), 2),
                       "trace_base_per_k": round(sum(p.human_per_k for p in self.pdict.patterns
                                                     if p.category != "human"), 2),
                       "seconds": round(time.time() - t0, 2),
