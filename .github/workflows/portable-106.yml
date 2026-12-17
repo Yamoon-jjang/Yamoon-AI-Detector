@@ -20,6 +20,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
+    # Version-specific workflow must not block unrelated future version bumps.
+    if: github.ref == 'refs/heads/fix/v1.0.6' || (github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'v1.0.6:')))
     runs-on: windows-latest
     timeout-minutes: 25
     env:
