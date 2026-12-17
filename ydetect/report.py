@@ -119,7 +119,7 @@ def render(res: dict, original: str) -> str:
     v = s["verdict"]
     rate = s.get("ai_rate") if s.get("ai_rate") is not None else s["prob"]
     prob = rate or 0
-    shown = "-" if rate is None else f"{round(rate * 100)}"
+    shown = "-" if rate is None else "0.1 미만" if 0 < rate < .0005 else "99.9 초과" if .9995 <= rate < 1 else f"{rate*100:.1f}".removesuffix(".0")
     col = VERDICT_COLOR[v]
     st = res["stats"]
     chips = [f"{st['chars']:,}자", f"회차 {st['chapters']}", f"문단 {st['paragraphs']}", f"문장 {st['sentences']}",
@@ -187,7 +187,7 @@ h1{{font-size:22px;margin:0 0 8px;color:{col}}} h1 small{{color:#666;font-size:1
 <div><h1>{_e(s['verdict_ko'])} <small>{_e(res['file'])}</small></h1>
 {direct}{''.join(f'<span class="chip">{_e(c)}</span>' for c in chips)}
 <div style="margin-top:12px">{sig}</div>
-<div class="note">{lmnote} · 보정 프로필 {_e(res['profile'])} · 패턴 사전 {_e(res['patterns_version'])} · 민감도 {_e(res['options']['sensitivity'])} · 문체 급변 지점: {cps}</div>
+<div class="note">{lmnote} · 보정 프로필 {_e(s.get("score_model",res["profile"]))} · 패턴 사전 {_e(res['patterns_version'])} · 민감도 {_e(res['options']['sensitivity'])} · 문체 급변 지점: {cps}</div>
 {calib}<div class="note">의심도 및 의심 구간 비중은 판독된 구간을 기준으로 합니다. 원작의 작성 주체나 AI 사용 비율을 확정하지 않습니다.</div></div></div></div>
 <div class="box"><b>흔적 범주별 비중</b><div class="stack">{stack}</div><div class="legend">{legend}</div></div>
 <div class="box tabs">
@@ -215,7 +215,12 @@ def write_json(res: dict, path: str, detail: bool = False):
     """판독 결과 자료 파일. 기본은 문장별 점수(아주 큰 소설에서 수십 MB)를 빼고, 소수는 넷째 자리로 줄인다.
     임시 파일에 다 쓴 뒤 바꿔 넣어, 저장 중 꺼져도 반쯤 쓴 파일이 남지 않게 한다."""
     data = res if detail else {k: v for k, v in res.items() if k != "sentences"}
-    write_atomic(path, json.dumps(_round(data), ensure_ascii=False, separators=(",", ":")))
+    rounded = _round(data)
+    # Preserve the actual continuous document index and alt index, not a rounded endpoint.
+    for k in ("prob", "ai_rate", "alt_rate"):
+        if k in data["summary"]:
+            rounded["summary"][k] = data["summary"][k]
+    write_atomic(path, json.dumps(rounded, ensure_ascii=False, separators=(",", ":")))
 
 
 def write_atomic(path: str, text: str):

@@ -95,10 +95,10 @@ def main():
                   const hs=res.review_ranges;return hs.length>0 && hs.every(h=>h.paragraphs.every(i=>!res.paragraphs[i].excluded)) &&
                   [...document.querySelectorAll('#paras .fineReview')].every(el=>el.textContent.length>0)
                 }""")
-                page.locator("#onlySus").check()
+                page.locator("label.sw:has(#onlySus)").click()
                 assert page.locator("#paras .fineReview").count()>0
                 assert page.evaluate("""() => [...document.querySelectorAll('#paras .para')].every(el => isSus(res,res.paragraphs[+el.id.slice(1)],res.units[+el.dataset.u]))""")
-                page.locator("#noCol").check()
+                page.locator("label.sw:has(#noCol)").click()
                 assert page.locator("#paras .fineReview").count()>0
                 page.locator('#tabs button[data-t="sum"]').click()
                 assert "정밀 검토" in page.locator("#view").inner_text()

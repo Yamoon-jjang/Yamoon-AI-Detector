@@ -102,9 +102,10 @@ def csv_row(j: dict) -> list:
     s, st = r["summary"], r["stats"]
     o = j.get("opt") or {}
     pct = lambda x: "" if x is None else round(x * 100, 1)
-    return [j["name"], s.get("verdict_ko", ""), pct(s.get("ai_rate")), pct(s.get("share_suspect")),
+    index = lambda x: "" if x is None else x*100
+    return [j["name"], s.get("verdict_ko", ""), index(s.get("ai_rate")), pct(s.get("share_suspect")),
             pct(s.get("rate_evidence")), pct(s.get("rate_style")), pct(s.get("share_unknown")),
-            pct(s.get("alt_rate")), st.get("chars"), st.get("chapters"), st.get("sentences"),
+            index(s.get("alt_rate")), st.get("chars"), st.get("chapters"), st.get("sentences"),
             st.get("suspicious_sentences"), st.get("trace_hits"), st.get("trace_per_k"), st.get("human_signals"),
             "있음" if s.get("direct_evidence") else "", {"strict": "엄격", "normal": "보통", "lenient": "관대"}.get(
                 o.get("sensitivity"), ""), "켬" if o.get("translation") else "끔", st.get("seconds"),
