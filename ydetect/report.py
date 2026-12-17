@@ -40,7 +40,7 @@ def _doc_view(res: dict, original: str) -> str:
     for p in res["paragraphs"]:
         a, b = p["start"], p["end"]
         u = unit_of_para.get(p["index"])
-        prob = u["prob"] if u else 0.0
+        prob = u["prob"] if u and u["verdict"] != "unknown" else 0.0
         pieces, pos = [], a
         for (s, e, cat, name) in marks[bisect.bisect_left(starts, a):bisect.bisect_right(starts, b)]:
             if e > b or s < pos:
@@ -50,8 +50,8 @@ def _doc_view(res: dict, original: str) -> str:
             pieces.append(f'<span class="{cls}" style="--c:{COLORS.get(cat, "#999")}" title="{_e(name)}">{_e(original[s:e])}</span>')
             pos = e
         pieces.append(_e(original[pos:b]))
-        badge = f'<span class="pb" style="background:{VERDICT_COLOR[u["verdict"]] if u else "#999"}">{round(prob * 100)}%</span>' if u and p["index"] == u["paragraphs"][0] else '<span class="pb ghost"></span>'
-        sus = " sus" if prob >= 0.6 else ""
+        badge = f'<span class="pb" style="background:{VERDICT_COLOR[u["verdict"]] if u else "#999"}">{str(round(prob * 100)) + "%" if u["verdict"] != "unknown" else "-"}</span>' if u and p["index"] == u["paragraphs"][0] else '<span class="pb ghost"></span>'
+        sus = " sus" if u and u["verdict"] in ("ai", "mixed") else ""
         out.append(f'<div class="para{sus}" id="p{p["index"]}">{badge}<div class="pt" style="background:{_bg(prob)}">{"".join(pieces)}</div></div>')
     return "\n".join(out)
 
@@ -78,8 +78,8 @@ def _traces(res: dict) -> str:
 def _metrics(res: dict) -> str:
     rows = []
     labels = res["labels"]
-    judged = [u for u in res["units"] if u["verdict"] != "unknown"] or res["units"]
-    names = sorted({k for u in judged for k in u["contributions"]})
+    judged = [u for u in res["units"] if u["verdict"] != "unknown"]
+    names = sorted({k for u in judged for k, v in u["features"].items() if v is not None and (k in u["contributions"] or labels.get(k, "").startswith("[참고]"))})
     for n in names:
         vals = [(u["features"].get(n), u["chars"]) for u in judged if u["features"].get(n) is not None]
         if not vals:
@@ -105,9 +105,12 @@ def render(res: dict, original: str) -> str:
     st = res["stats"]
     chips = [f"{st['chars']:,}자", f"회차 {st['chapters']}", f"문단 {st['paragraphs']}", f"문장 {st['sentences']}",
              f"의심 문장 {st['suspicious_sentences']}개", f"탐지 표현 {st['trace_hits']}건", f"사람 신호 {st['human_signals']}건"]
+    chips.append(f"인코딩: {res.get('encoding', '-')}")
+    if s.get("coverage") is not None:
+        chips.append(f"판독 범위 {s['coverage'] * 100:.1f}% (분석 구간의 글자 기준)")
     if res["options"]["translation_mode"]:
-        chips.insert(0, "번역 소설 설정")
-    direct = f'<span class="chip red">챗봇 잔재 {s["direct_evidence"]}건: 직접 증거</span>' if s["direct_evidence"] else ""
+        chips.insert(0, "번역 소설 설정 (원작의 작성 주체를 확인할 수 없음)")
+    direct = f'<span class="chip red">챗봇 답변형 표현 {s["direct_evidence"]}건: 문맥 확인 필요</span>' if s["direct_evidence"] else ""
     cats = s["categories"]
     stack = "".join(f'<div style="width:{c["share"] * 100:.1f}%;background:{COLORS.get(k, "#999")}" title="{_e(c["name"])}"></div>' for k, c in cats.items())
     legend = "".join(f'<span><i style="background:{COLORS.get(k, "#999")}"></i>{_e(c["name"])} {c["count"]}건 · {round(c["share"] * 100)}%</span>' for k, c in cats.items())
@@ -156,7 +159,7 @@ h1{{font-size:22px;margin:0 0 8px;color:{col}}} h1 small{{color:#666;font-size:1
 {direct}{''.join(f'<span class="chip">{_e(c)}</span>' for c in chips)}
 <div style="margin-top:12px">{sig}</div>
 <div class="note">{lmnote} · 보정 프로필 {_e(res['profile'])} · 패턴 사전 {_e(res['patterns_version'])} · 민감도 {_e(res['options']['sensitivity'])} · 문체 급변 지점: {cps}</div>
-{calib}</div></div></div>
+{calib}<div class="note">의심도 및 의심 구간 비중은 판독된 구간을 기준으로 합니다. 원작의 작성 주체나 AI 사용 비율을 확정하지 않습니다.</div></div></div></div>
 <div class="box"><b>흔적 범주별 비중</b><div class="stack">{stack}</div><div class="legend">{legend}</div></div>
 <div class="box tabs">
 <input type="radio" name="t" id="t1" checked><input type="radio" name="t" id="t2"><input type="radio" name="t" id="t3"><input type="checkbox" id="sonly">
@@ -188,6 +191,6 @@ def write_json(res: dict, path: str, detail: bool = False):
 
 def write_atomic(path: str, text: str):
     tmp = path + ".저장중"
-    with open(tmp, "w", encoding="utf-8") as f:
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
         f.write(text)
     os.replace(tmp, path)

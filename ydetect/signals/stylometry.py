@@ -29,7 +29,8 @@ FEATURES = {
     "C10_para_len_cv": "문단 길이 변동계수",
     "C11_adj_adv_rate": "형용사·부사 비중",
     "C12_long_ratio": "긴 문장(60자 이상) 비율",
-    "C13_spacing_dev": "띄어쓰기 흔들림(표준 띄어쓰기와 차이)",
+    "C13_spacing_dev": "띄어쓰기 개수 차이(기존 점수)",
+    "K06_spacing_positions": "[참고] 띄어쓰기 위치 차이",
     "C14_pos_bigram_div": "품사 두 개 조합 다양성",
 }
 
@@ -68,16 +69,16 @@ def unit_features(u: Unit, para_lens: list[int], spaced: str | None = None) -> d
     sents = [s for s in u.sentences if s.text.strip()]
     lens = [_nospace_len(s.text) for s in sents]
     narr = [s for s in sents if not s.dialogue]
-    f: dict[str, float] = {}
+    f: dict[str, float | None] = {}
 
-    f["C01_sent_len_cv"] = _cv(lens)
+    f["C01_sent_len_cv"] = _cv(lens) if len(lens) >= 2 else None
     mean = sum(lens) / len(lens) if lens else 0.0
-    f["C04_mid_len_ratio"] = (sum(1 for x in lens if mean and abs(x - mean) <= 0.2 * mean) / len(lens)) if lens else 0.0
-    f["C05_short_ratio"] = (sum(1 for x in lens if x <= 12) / len(lens)) if lens else 0.0
-    f["C12_long_ratio"] = (sum(1 for x in lens if x >= 60) / len(lens)) if lens else 0.0
-    f["C07_comma_rate"] = (sum(1 for s in sents if "," in s.text) / len(sents)) if sents else 0.0
-    f["C08_dialogue_ratio"] = (sum(1 for s in sents if s.dialogue) / len(sents)) if sents else 0.0
-    f["C10_para_len_cv"] = _cv([float(x) for x in para_lens])
+    f["C04_mid_len_ratio"] = (sum(1 for x in lens if mean and abs(x - mean) <= 0.2 * mean) / len(lens)) if len(lens) >= 2 else None
+    f["C05_short_ratio"] = (sum(1 for x in lens if x <= 12) / len(lens)) if lens else None
+    f["C12_long_ratio"] = (sum(1 for x in lens if x >= 60) / len(lens)) if lens else None
+    f["C07_comma_rate"] = (sum(1 for s in sents if "," in s.text) / len(sents)) if sents else None
+    f["C08_dialogue_ratio"] = (sum(1 for s in sents if s.dialogue) / len(sents)) if sents else None
+    f["C10_para_len_cv"] = _cv([float(x) for x in para_lens]) if len(para_lens) >= 2 else None
 
     endings: Counter = Counter()
     starts: list[str] = []
@@ -109,11 +110,11 @@ def unit_features(u: Unit, para_lens: list[int], spaced: str | None = None) -> d
     n_end = sum(endings.values())
     f["C02_ending_entropy"] = _entropy(endings) if n_end >= MIN_ENDINGS else None
     rep = sum(1 for a, b in zip(starts, starts[1:]) if a == b)
-    f["C03_start_repeat"] = rep / max(1, len(starts) - 1)
-    f["C06_pronoun_rate"] = pron / max(1, len(narr))
-    f["C11_adj_adv_rate"] = adj_adv / max(1, morphs)
+    f["C03_start_repeat"] = rep / (len(starts) - 1) if len(starts) >= 2 else None
+    f["C06_pronoun_rate"] = pron / len(narr) if narr else None
+    f["C11_adj_adv_rate"] = adj_adv / morphs if morphs else None
     bigrams = [(a, b) for a, b in zip(pos_seq_all, pos_seq_all[1:]) if a != "|" and b != "|"]
-    f["C14_pos_bigram_div"] = len(set(bigrams)) / max(1, len(bigrams))
+    f["C14_pos_bigram_div"] = len(set(bigrams)) / len(bigrams) if bigrams else None
     # ── 참고 지표(1.0.4, KatFishNet 연구 참고): 측정·표시만 하고 판정에는 아직 쓰지 않는다 ──
     f["K01_nnb_spacing"] = k_nnb_sp / k_nnb if k_nnb >= 3 else None          # 의존명사(것·수·때…) 앞 띄어쓰기
     f["K02_vx_spacing"] = k_vx_sp / k_vx if k_vx >= 3 else None              # 보조용언(보다·버리다…) 앞 띄어쓰기
@@ -125,21 +126,41 @@ def unit_features(u: Unit, para_lens: list[int], spaced: str | None = None) -> d
     words = re.findall(r"\S+", " ".join(s.text for s in narr))
     tri = [tuple(words[i:i + 3]) for i in range(len(words) - 2)]
     c = Counter(tri)
-    f["C09_trigram_repeat"] = sum(v for v in c.values() if v > 1) / max(1, len(tri))
+    f["C09_trigram_repeat"] = sum(v for v in c.values() if v > 1) / len(tri) if tri else None
 
     # 띄어쓰기 흔들림: Kiwi 표준 띄어쓰기로 바꾼 결과와 공백 위치가 다른 비율
+    f["K06_spacing_positions"] = None
     sample = _space_sample(u)
     if sample.strip():
         try:
             fixed = spaced if spaced is not None else kiwi.space(sample, reset_whitespace=False)
-            a = [i for i, ch in enumerate(re.sub(r"\s+", " ", sample)) if ch == " "]
-            b = [i for i, ch in enumerate(re.sub(r"\s+", " ", fixed)) if ch == " "]
-            f["C13_spacing_dev"] = abs(len(a) - len(b)) / max(1, len(a))
+            f["K06_spacing_positions"] = spacing_deviation(sample, fixed)
+            # 기존 점수는 공백 개수 차이만 사용. 위치 차이는 보정 전 참고 지표.
+            a = len(sample.split()) - 1
+            b = len(fixed.split()) - 1
+            f["C13_spacing_dev"] = abs(a - b) / max(1, a) if f["K06_spacing_positions"] is not None else None
         except Exception:
-            f["C13_spacing_dev"] = 0.0
+            f["C13_spacing_dev"] = None
     else:
-        f["C13_spacing_dev"] = 0.0
+        f["C13_spacing_dev"] = None
     return f
+
+
+def spacing_deviation(sample: str, fixed: str) -> float | None:
+    # 같은 비공백 문자열의 글자 경계에서 비교한다. 이동한 공백은 개수가 같아도 다르다.
+    def positions(s):
+        words = s.split()
+        n = 0
+        boundaries = set()
+        for w in words[:-1]:
+            n += len(w)
+            boundaries.add(n)
+        return "".join(words), boundaries
+    a, x = positions(sample)
+    b, y = positions(fixed)
+    if a != b or not a:
+        return None
+    return len(x ^ y) / max(1, len(x | y))
 
 
 def _space_sample(u: Unit) -> str:

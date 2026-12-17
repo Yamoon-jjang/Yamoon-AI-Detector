@@ -150,8 +150,9 @@ def aggregate(units: list[dict], profile: Profile, sensitivity: str, has_direct:
         # 짧은 글이라도 챗봇 잔재(직접 증거)는 길이와 상관없이 판정한다
         if has_direct and units:
             return {"prob": max(u["prob"] for u in units), "verdict": "ai", "share_ai": 1.0, "share_mixed": 0.0,
-                    "ai_rate": 1.0, "rate_evidence": 1.0, "rate_style": 0.0, "share_suspect": 1.0}
-        return {"prob": None, "verdict": "unknown", "share_ai": 0.0, "share_mixed": 0.0, "ai_rate": None}
+                    "ai_rate": 1.0, "rate_evidence": 1.0, "rate_style": 0.0, "share_suspect": None,
+                    "coverage": 0.0, "share_unknown": 1.0, "direct_only": True}
+        return {"prob": None, "verdict": "unknown", "share_ai": 0.0, "share_mixed": 0.0, "ai_rate": None, "coverage": 0.0, "share_unknown": 1.0}
     tot = sum(u["chars"] for u in judged)
     tot_all = sum(u["chars"] for u in units) or 1
     share_unknown = 1 - tot / tot_all         # 판정 불가(짧은 회차 등) 구간의 글자 비중
@@ -166,7 +167,7 @@ def aggregate(units: list[dict], profile: Profile, sensitivity: str, has_direct:
     rate_style = ai_rate - rate_evidence
     # 판정 규칙(1.0.3): 글자 수 기준 비중으로 판정한다.
     # 연속 구간은 장편일수록 우연히 생기기 쉬우므로, 필요한 연속 길이를 구간 수에 비례해 늘린다.
-    flags = [u["verdict"] in ("ai", "mixed") for u in judged]
+    flags = [u["verdict"] in ("ai", "mixed") for u in units]
     run = _longest_run(flags)
     n = len(judged)
     share_sus = share_ai + share_mixed
@@ -190,7 +191,7 @@ def aggregate(units: list[dict], profile: Profile, sensitivity: str, has_direct:
     return {"prob": prob, "verdict": v, "share_ai": share_ai, "share_mixed": share_mixed,
             "longest_run": run, "ai_rate": ai_rate, "rate_evidence": rate_evidence,
             "rate_style": max(0.0, rate_style), "style_wide": style_wide,
-            "share_suspect": share_sus, "need_run": need_run, "share_unknown": share_unknown}
+            "share_suspect": share_sus, "need_run": need_run, "share_unknown": share_unknown, "coverage": 1 - share_unknown}
 
 
 def _fmt(v: float) -> str:
@@ -202,7 +203,7 @@ def reasons(us: UnitScore, features: dict, profile: Profile, hit_names: list[str
     """③ 이유: 근거 수치로 만든 정해진 문장. LLM을 쓰지 않는다."""
     out: list[str] = []
     if us.direct:
-        out.append("챗봇 말투가 본문에 남아 있음(직접 증거)")
+        out.append("챗봇 답변형 표현이 본문에 있음(문맥 확인 필요)")
     if hit_names:
         uniq = list(dict.fromkeys(hit_names))
         out.append("흔적 표현: " + ", ".join(uniq[:4]) + (f" 외 {len(uniq) - 4}개" if len(uniq) > 4 else ""))

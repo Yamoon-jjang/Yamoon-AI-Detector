@@ -19,10 +19,11 @@ import time
 import traceback
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, urlparse
 
 from . import __version__
 from .pipeline import Analyzer, Options
+from .reader import ENCODINGS, DecodeError
 from .report import render, write_json, write_atomic
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))           # app 폴더
@@ -36,7 +37,7 @@ if not os.path.exists(INI) and os.path.exists(_OLD_INI):
     except OSError:
         pass
 LOG = os.path.join(HOME, "오류기록.txt")
-UPLOAD = os.path.join(tempfile.gettempdir(), "YamoonAIDetector_upload")
+UPLOAD = tempfile.mkdtemp(prefix="YamoonAIDetector_upload_")
 
 
 def log_error(text: str):
@@ -64,12 +65,12 @@ def report_files(out: str) -> list:
 
 def unique_name(name: str) -> str:
     """목록에 같은 이름이 있으면 '이름 (2).txt'처럼 붙인다(보고서 파일이 서로 덮어쓰지 않도록)."""
-    used = {j["name"] for j in S.jobs.values()}
-    if name not in used:
+    used = {os.path.splitext(j["name"])[0].casefold() for j in S.jobs.values()}
+    if os.path.splitext(name)[0].casefold() not in used:
         return name
     stem, ext = os.path.splitext(name)
     k = 2
-    while f"{stem} ({k}){ext}" in used:
+    while f"{stem} ({k})".casefold() in used:
         k += 1
     return f"{stem} ({k}){ext}"
 
@@ -113,7 +114,10 @@ def csv_row(j: dict) -> list:
 
 def safe_name(name: str) -> str:
     name = os.path.basename(name.replace("\\", "/"))
-    return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name) or "글.txt"
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).rstrip(" .") or "글.txt"
+    if re.match(r"(?i)^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)", name):
+        name = "_" + name
+    return name
 
 
 class State:
@@ -181,7 +185,7 @@ def warm_up():
 
 def job_public(j: dict) -> dict:
     keys = ("id", "name", "state", "progress", "stage", "cur", "total", "chars", "prob", "verdict",
-            "verdict_ko", "direct", "seconds", "opt", "error", "size", "snip", "started", "finished")
+            "verdict_ko", "direct", "seconds", "opt", "error", "size", "snip", "started", "finished", "source", "encoding", "encoding_override")
     return {k: j.get(k) for k in keys}
 
 
@@ -215,7 +219,7 @@ def run_queue():
                 j.update(progress=x, stage=stage or j.get("stage"), cur=cur, total=total)
                 if snip:
                     j["snip"] = snip
-            res, doc = an.analyze_file(j["path"], progress=prog)
+            res, doc = an.analyze_file(j["path"], progress=prog, encoding=j.get("encoding_override", "auto"))
             out = st["out_dir"]
             os.makedirs(out, exist_ok=True)
             stem = os.path.splitext(j["name"])[0]
@@ -225,11 +229,13 @@ def run_queue():
             res.pop("sentences", None)       # 화면에서 쓰지 않는 문장별 점수는 메모리에서 내린다
             s = res["summary"]
             j.update(state="done", progress=1.0, result=res, original=doc.original, report=rp,
-                     chars=res["stats"]["chars"], prob=s.get("ai_rate"), verdict=s["verdict"],
+                     encoding=doc.encoding, chars=res["stats"]["chars"], prob=s.get("ai_rate"), verdict=s["verdict"],
                      verdict_ko=s["verdict_ko"], direct=s["direct_evidence"],
                      seconds=res["stats"]["seconds"],
                      finished=time.time(),
                      opt={"sensitivity": st["sensitivity"], "translation": st["translation"]})
+        except DecodeError as e:
+            j.update(state="error", error=str(e), encoding=None)
         except Stopped:
             j.update(state="stopped", progress=0.0, stage=None, cur=None, total=None, snip="")
         except Exception:
@@ -257,16 +263,22 @@ def run_eval(files: list[tuple[str, int]], sens: str, trans: bool):
         rows = []
         for i, (path, lab) in enumerate(files, 1):
             S.eval_state.update(progress=(i - 1) / len(files), current=os.path.basename(path))
-            res, _ = an.analyze_file(path)
+            try:
+                res, _ = an.analyze_file(path)
+            except DecodeError as e:
+                rows.append({"name": os.path.basename(path).split("__")[-1], "label": lab, "prob": None,
+                             "verdict": "decode_error", "verdict_ko": "읽기 오류", "error": str(e)})
+                continue
             sm = res["summary"]
             rate = sm.get("ai_rate")
             rows.append({"name": os.path.basename(path).split("__")[-1], "label": lab, "prob": rate,
                          "verdict": sm["verdict"], "verdict_ko": sm["verdict_ko"]})
         flagged = lambda r: r["verdict"] in ("ai", "mixed")
         by = {k: [r for r in rows if r["label"] == k] for k in (0, 1, 2)}
-        count = lambda rs: {v: sum(1 for r in rs if r["verdict"] == v) for v in ("ai", "mixed", "human", "unknown", "not_korean")}
-        judged0 = [r for r in by[0] if r["verdict"] not in ("unknown", "not_korean")]
-        judged1 = [r for r in by[1] if r["verdict"] not in ("unknown", "not_korean")]
+        count = lambda rs: {v: sum(1 for r in rs if r["verdict"] == v) for v in ("ai", "mixed", "human", "unknown", "not_korean", "decode_error")}
+        judged0 = [r for r in by[0] if r["verdict"] not in ("unknown", "not_korean", "decode_error")]
+        judged1 = [r for r in by[1] if r["verdict"] not in ("unknown", "not_korean", "decode_error")]
+        judged2 = [r for r in by[2] if r["verdict"] not in ("unknown", "not_korean", "decode_error")]
         y = [0] * len(judged0) + [1] * len(judged1)
         p = [r["prob"] or 0.0 for r in judged0 + judged1]
         t1, _ = _tpr_at_fpr(y, p, 0.01)
@@ -274,13 +286,17 @@ def run_eval(files: list[tuple[str, int]], sens: str, trans: bool):
         S.eval_state.update(state="done", progress=1.0, result={
             "human": len(by[0]), "ai": len(by[1]), "mixed_docs": len(by[2]),
             "counts": {"human": count(by[0]), "ai": count(by[1]), "mixed": count(by[2])},
-            "fpr": sum(map(flagged, judged0)) / max(1, len(judged0)),
-            "fpr_ai": sum(1 for r in judged0 if r["verdict"] == "ai") / max(1, len(judged0)),
-            "tpr": sum(map(flagged, judged1)) / max(1, len(judged1)),
-            "mixed_found": sum(map(flagged, by[2])) / max(1, len(by[2])) if by[2] else None,
+            "fpr": sum(map(flagged, judged0)) / len(judged0) if judged0 else None,
+            "fpr_ai": sum(1 for r in judged0 if r["verdict"] == "ai") / len(judged0) if judged0 else None,
+            "tpr": sum(map(flagged, judged1)) / len(judged1) if judged1 else None,
+            "mixed_found": sum(map(flagged, judged2)) / len(judged2) if judged2 else None,
             "unknown": sum(1 for r in rows if r["verdict"] in ("unknown", "not_korean")),
+            "decode_errors": sum(1 for r in rows if r["verdict"] == "decode_error"),
+            "judged_human": len(judged0),
+            "coverage": {name: len(js) / len(by[k]) if by[k] else None
+                         for k, name, js in ((0, "human", judged0), (1, "ai", judged1), (2, "mixed", judged2))},
             "auroc": None if au != au else au, "tpr_at_1": None if t1 != t1 else t1,
-            "wrong": [r for r in rows if (r["label"] == 0 and flagged(r)) or
+            "wrong": [r for r in rows if (r["label"] == 0 and flagged(r)) or r["verdict"] in ("unknown", "not_korean", "decode_error") or
                       (r["label"] in (1, 2) and not flagged(r))],
             "rows": rows})
     except Exception:
@@ -412,7 +428,7 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/upload":
                 # 본문 = 파일 내용 그대로. 이름은 ?name= (경로 없이 이름만 사용)
                 q = parse_qs(u.query)
-                name = safe_name(unquote(q.get("name", ["글.txt"])[0]))
+                name = safe_name(q.get("name", ["글.txt"])[0])
                 data = self._body()
                 sha = hashlib.sha1(data).hexdigest()
                 with S.lock:
@@ -427,7 +443,7 @@ class Handler(BaseHTTPRequestHandler):
                 with open(path, "wb") as f:
                     f.write(data)
                 S.jobs[jid] = {"id": jid, "name": name, "path": path, "state": "waiting", "progress": 0.0,
-                               "size": len(data), "sha": sha}
+                               "size": len(data), "sha": sha, "source": "file", "encoding_override": "auto"}
                 S.order.append(jid)
                 return self._json({"id": jid})
             if p == "/api/paste":
@@ -443,12 +459,30 @@ class Handler(BaseHTTPRequestHandler):
                 dd = os.path.join(UPLOAD, jid)
                 os.makedirs(dd, exist_ok=True)
                 path = os.path.join(dd, name)
-                with open(path, "w", encoding="utf-8") as f:
-                    f.write(text)
+                with open(path, "wb") as f:
+                    f.write(text.encode("utf-8"))
                 S.jobs[jid] = {"id": jid, "name": name, "path": path, "state": "waiting", "progress": 0.0,
-                               "size": len(text.encode("utf-8")), "sha": sha}
+                               "size": len(text.encode("utf-8")), "sha": sha, "source": "paste", "encoding_override": "utf-8"}
                 S.order.append(jid)
                 return self._json({"id": jid, "name": name})
+            if p == "/api/encoding":
+                d = json.loads(self._body() or b"{}")
+                enc = d.get("encoding")
+                with S.lock:
+                    j = S.jobs.get(d.get("id"))
+                    if not j or j.get("source") != "file" or not j["name"].lower().endswith(".txt"):
+                        return self._json({"error": "TXT 파일만 인코딩을 지정할 수 있습니다."}, 400)
+                    if S.worker and S.worker.is_alive():
+                        return self._json({"error": "판독 중에는 변경할 수 없습니다."}, 409)
+                    if enc not in ENCODINGS:
+                        return self._json({"error": "지원하지 않는 인코딩입니다."}, 400)
+                    if enc != j.get("encoding_override", "auto"):
+                        for k in ("result", "original", "report", "chars", "prob", "verdict", "verdict_ko",
+                                  "direct", "seconds", "opt", "finished", "started", "encoding", "error",
+                                  "stage", "cur", "total", "snip"):
+                            j.pop(k, None)
+                        j.update(encoding_override=enc, state="waiting", progress=0.0)
+                return self._json({"ok": True})
             if p == "/api/run":
                 d = json.loads(self._body() or b"{}")
                 ids = d.get("ids") or [i for i in S.order if S.jobs[i]["state"] != "done"
@@ -519,7 +553,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not done:
                     return self._json({"error": "판독한 글이 없습니다"}, 400)
                 buf = io.StringIO()
-                w = csv.writer(buf, lineterminator="\n")   # 줄바꿈은 파일 저장 때 Windows 형식으로 바뀐다
+                w = csv.writer(buf, lineterminator="\r\n")  # 엑셀용 줄바꿈 명시
                 w.writerow(CSV_COLS)
                 for j in done:
                     w.writerow(csv_row(j))
@@ -560,7 +594,7 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/eval-upload":
                 # 정확도 시험용 파일: ?rel=사람/작품.txt
                 q = parse_qs(u.query)
-                rel = unquote(q.get("rel", [""])[0]).replace("\\", "/")
+                rel = q.get("rel", [""])[0].replace("\\", "/")
                 parts = [x for x in rel.split("/") if x]
                 labels = {"사람": 0, "human": 0, "ai": 1, "AI": 1, "혼합": 2, "mixed": 2}
                 lab = next((labels[x] for x in parts[:-1] if x in labels), None)

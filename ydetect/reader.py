@@ -6,11 +6,16 @@
 """
 from __future__ import annotations
 
+import codecs
 import os
+import posixpath
 import unicodedata
 import zipfile
 import re
 from dataclasses import dataclass
+from html.parser import HTMLParser
+from urllib.parse import unquote
+from xml.etree import ElementTree as ET
 
 # 보이지 않는 글자: 분석에서만 뺀다
 INVISIBLE = {
@@ -36,61 +41,195 @@ class Document:
     removed_invisible: int = 0
 
     def to_original(self, i: int) -> int:
-        if self.offset_map is None or len(self.offset_map) == 0:
+        if self.offset_map is None:
             return i
         if i >= len(self.offset_map):
             return len(self.original)
         return int(self.offset_map[i])
 
 
-def _decode(raw: bytes) -> tuple[str, str]:
-    if raw.startswith(b"\xef\xbb\xbf"):
-        return raw[3:].decode("utf-8", "replace"), "utf-8-sig"
-    if raw.startswith(b"\xff\xfe") or raw.startswith(b"\xfe\xff"):
-        return raw.decode("utf-16", "replace"), "utf-16"
+# 수동 지정은 파일 하나에만 적용하고, 자동 판정의 성공 여부와 별개로 원본 바이트를 보존한다.
+ENCODINGS = ("auto", "utf-8", "utf-8-sig", "cp949", "euc-kr", "utf-16",
+             "utf-16-le", "utf-16-be", "utf-32", "utf-32-le", "utf-32-be",
+             "shift-jis", "euc-jp", "gb18030", "big5", "windows-1252")
+_BOMS = ((codecs.BOM_UTF32_LE, "utf-32"), (codecs.BOM_UTF32_BE, "utf-32"),
+         (codecs.BOM_UTF8, "utf-8-sig"), (codecs.BOM_UTF16_LE, "utf-16"),
+         (codecs.BOM_UTF16_BE, "utf-16"))
+_BAD_CONTROLS = re.compile(r"[\x00-\x08\x0e-\x1f\x7f-\x84\x86-\x9f]")
+_WIDE = ("utf-32-le", "utf-32-be", "utf-16-le", "utf-16-be")
+
+
+class DecodeError(ValueError):
+    """파일을 신뢰할 수 있게 읽지 못한 경우. 판독 불가(외국어)와 구별한다."""
+
+
+def _checked(text: str, enc: str) -> str:
+    if _BAD_CONTROLS.search(text):
+        raise DecodeError(f"인코딩({enc})으로 읽었지만 비정상 제어문자가 있습니다. 다른 인코딩을 지정해 다시 판독하세요.")
+    return text
+
+
+def _decode(raw: bytes, encoding: str = "auto") -> tuple[str, str]:
+    """명확한 BOM을 먼저 처리하고, NUL 구조를 가진 무BOM 유니코드를 UTF-8/CP949보다 먼저 확인한다.
+    일반 UTF-8/CP949 파일은 기존 빠른 경로 유지. 모호한 레거시 인코딩은 수동 지정이 필요할 수 있다.
+    임의의 깨진 글자로 치환하지 않는다.
+    """
+    if encoding not in ENCODINGS:
+        raise DecodeError("지원하지 않는 인코딩입니다.")
+    if encoding != "auto":
+        try:
+            txt = raw.decode(encoding)
+            # endian을 직접 지정했을 때도 파일 맨 앞의 해당 BOM만 제거한다.
+            for bom, enc in _BOMS:
+                if raw.startswith(bom) and (encoding == enc or
+                    (encoding in _WIDE and raw.startswith({
+                        "utf-16-le": codecs.BOM_UTF16_LE, "utf-16-be": codecs.BOM_UTF16_BE,
+                        "utf-32-le": codecs.BOM_UTF32_LE, "utf-32-be": codecs.BOM_UTF32_BE,
+                    }[encoding])) or (encoding == "utf-8" and enc == "utf-8-sig")):
+                    if txt.startswith("\ufeff"):
+                        txt = txt[1:]
+                    break
+            return _checked(txt, encoding), encoding
+        except UnicodeError as e:
+            raise DecodeError(f"{encoding} 인코딩으로 읽지 못했습니다. 다른 인코딩을 선택하세요.") from e
+
+    # UTF-32 LE BOM은 UTF-16 LE BOM과 앞 두 바이트가 같으므로 반드시 더 긴 BOM 먼저.
+    for bom, enc in _BOMS:
+        if raw.startswith(bom):
+            try:
+                return _checked(raw.decode(enc), enc), enc
+            except UnicodeError as e:
+                raise DecodeError(f"{enc} BOM이 있지만 파일이 손상되었거나 불완전합니다.") from e
+
+    if b"\x00" in raw:
+        # NUL이 있는 평문은 정상 UTF-8/CP949로 받아들이지 않는다.
+        # 바이트 정렬 상태가 강하게 뒷받침하는 후보만 선택한다. 짧거나 모호하면 수동 지정.
+        sample = raw[:65536]
+        options = []
+        for enc in _WIDE:
+            width = 4 if enc.startswith("utf-32") else 2
+            if len(raw) % width:
+                continue
+            # UTF-32의 두 상위 바이트가 0인 구조, UTF-16의 ASCII 공백/개행 정렬.
+            test = sample[:len(sample) // width * width]
+            endian = enc.endswith("le")
+            if width == 4:
+                high = test[2::4] + test[3::4] if endian else test[0::4] + test[1::4]
+                if high and high.count(0) / len(high) < .80:
+                    continue
+            try:
+                txt = codecs.getincrementaldecoder(enc)().decode(test, final=len(test) == len(raw))
+                _checked(txt, enc)
+            except (UnicodeError, DecodeError):
+                continue
+            anchors = sum(txt.count(c) for c in " \t\r\n.!?,")
+            # ASCII 전용 UTF-16/32도 구조로 판별. 글자가 거의 없는 파일은 수동 지정.
+            ascii_letters = sum(txt.count(c) for c in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
+            if anchors >= 2 or ascii_letters >= 3:
+                options.append((anchors + ascii_letters, enc))
+        options.sort(reverse=True)
+        if options and (len(options) == 1 or options[0][0] > options[1][0]):
+            enc = options[0][1]
+            try:
+                return _checked(raw.decode(enc), enc), enc
+            except (UnicodeError, DecodeError):
+                pass
+        raise DecodeError("NUL 문자가 있는 파일의 인코딩이 불확실합니다. UTF-16/32 LE 또는 BE를 지정해 다시 판독하세요.")
+
     for enc in ("utf-8", "cp949"):
         try:
-            return raw.decode(enc), enc
-        except UnicodeDecodeError:
+            return _checked(raw.decode(enc), enc), enc
+        except (UnicodeError, DecodeError):
             pass
     try:
         from charset_normalizer import from_bytes
         best = from_bytes(raw).best()
         if best is not None:
-            return str(best), best.encoding
-    except Exception:
+            return _checked(raw.decode(best.encoding), best.encoding), best.encoding
+    except (UnicodeError, DecodeError, LookupError, ImportError):
         pass
-    return raw.decode("utf-8", "replace"), "utf-8?"
+    raise DecodeError("텍스트 인코딩을 확인하지 못했습니다. 파일의 인코딩을 지정해 다시 판독하세요.")
+
+
+def _xml_text(raw: bytes) -> str:
+    # EPUB XML은 UTF-8/16이 표준. 선언이 있는 구형 HTML도 읽되 손상 문자는 묵인하지 않음.
+    for bom, enc in _BOMS:
+        if raw.startswith(bom):
+            return _decode(raw)[0]
+    if b"\x00" in raw:
+        return _decode(raw)[0]
+    m = re.search(rb"<\?xml[^>]*encoding\s*=\s*['\"]([A-Za-z0-9_-]+)", raw[:512], re.I)
+    if not m:
+        m = re.search(rb"<meta[^>]*charset\s*=\s*['\"]?([A-Za-z0-9_-]+)", raw[:2048], re.I)
+    if m:
+        try:
+            enc = m.group(1).decode("ascii")
+            return _checked(raw.decode(enc), enc)
+        except (UnicodeError, LookupError) as e:
+            raise DecodeError("EPUB 내부 문서의 인코딩 선언과 실제 데이터가 다릅니다.") from e
+    return _decode(raw)[0]
+
+
+class _BookText(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.skip = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("head", "script", "style"):
+            self.skip.append(tag)
+        elif not self.skip and tag == "br":
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if self.skip:
+            if tag == self.skip[-1]:
+                self.skip.pop()
+        elif tag in ("p", "div", "li", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6"):
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.parts.append(data)
 
 
 def _read_epub(path: str) -> str:
-    """EPUB 본문(xhtml)을 차례대로 이어 붙인다. 외부 라이브러리 없이 처리."""
+    """컨테이너가 가리키는 OPF의 spine 순서와 XML 선언을 사용한다."""
     parts: list[str] = []
     with zipfile.ZipFile(path) as z:
         names = z.namelist()
-        opf = next((n for n in names if n.endswith(".opf")), None)
+        opf = None
+        if "META-INF/container.xml" in names:
+            root = ET.fromstring(_xml_text(z.read("META-INF/container.xml")))
+            opf = next((e.get("full-path") for e in root.iter()
+                        if e.tag.rsplit("}", 1)[-1] == "rootfile" and e.get("full-path")), None)
+            if opf and opf not in names:
+                raise DecodeError("EPUB 목차 파일이 없습니다.")
+        if not opf:
+            opf = next((n for n in names if n.lower().endswith(".opf")), None)
         order: list[str] = []
         if opf:
-            opf_xml = z.read(opf).decode("utf-8", "replace")
-            base = os.path.dirname(opf)
-            manifest = dict(re.findall(r'<item[^>]*id="([^"]+)"[^>]*href="([^"]+)"', opf_xml))
-            manifest.update({k: v for v, k in re.findall(r'<item[^>]*href="([^"]+)"[^>]*id="([^"]+)"', opf_xml)})
-            for idref in re.findall(r'<itemref[^>]*idref="([^"]+)"', opf_xml):
-                href = manifest.get(idref)
-                if href:
-                    order.append(os.path.normpath(os.path.join(base, href)).replace("\\", "/"))
+            root = ET.fromstring(_xml_text(z.read(opf)))
+            manifest = {e.get("id"): e.get("href") for e in root.iter()
+                        if e.tag.rsplit("}", 1)[-1] == "item" and e.get("id") and e.get("href")}
+            for e in root.iter():
+                if e.tag.rsplit("}", 1)[-1] != "itemref":
+                    continue
+                href = manifest.get(e.get("idref"))
+                if not href:
+                    raise DecodeError("EPUB 목차의 본문 참조를 찾을 수 없습니다.")
+                n = posixpath.normpath(posixpath.join(posixpath.dirname(opf), unquote(href.split("#", 1)[0])))
+                if n not in names:
+                    raise DecodeError("EPUB 목차에 있는 본문 파일이 없습니다.")
+                order.append(n)
         if not order:
-            order = sorted(n for n in names if n.endswith((".xhtml", ".html", ".htm")))
+            order = sorted(n for n in names if n.lower().endswith((".xhtml", ".html", ".htm")))
         for n in order:
-            if n not in names:
-                continue
-            html = z.read(n).decode("utf-8", "replace")
-            html = re.sub(r"(?is)<(script|style).*?</\1>", "", html)
-            html = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</h\d>", "\n", html)
-            html = re.sub(r"<[^>]+>", "", html)
-            html = (html.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">")
-                    .replace("&quot;", '"').replace("&#39;", "'").replace("&amp;", "&"))
-            parts.append(html.strip())
+            parser = _BookText()
+            parser.feed(_xml_text(z.read(n)))
+            parser.close()
+            parts.append("".join(parser.parts).strip())
     return "\n\n".join(p for p in parts if p)
 
 
@@ -102,33 +241,58 @@ def _build_table() -> dict:
             t[o] = n
     for ch in INVISIBLE:
         t[ord(ch)] = None
-    t[ord("\r")] = None                              # 줄바꿈은 \n 하나로
+    t[ord("\r")] = "\n"                             # 단독 CR은 줄바꿈
+    t[ord("\u2028")] = "\n"
+    for ch in "\v\f\x85":
+        t[ord(ch)] = "\n"
+    t[ord("\u2029")] = "\n"
     return t
 
 
 _TABLE = _build_table()
-_REMOVE_RE = re.compile("[\r" + "".join(INVISIBLE) + "]")
+_REMOVE_RE = re.compile(r"\r(?=\n)|[" + "".join(INVISIBLE) + "]")
+_JAMO_RE = re.compile(r"[\u1100-\u1112][\u1161-\u1175][\u11a8-\u11c2]?|[\uac00-\ud7a3][\u11a8-\u11c2]")
 
 
 def normalize_for_analysis(original: str):
     """분석용 사본과 위치 대응표를 만든다. 글자 하나씩 도는 대신 한 번에 바꿔 큰 소설도 빠르다.
     지워지는 글자(\r·보이지 않는 글자)가 없으면 위치가 그대로이므로 대응표를 만들지 않는다(None)."""
-    text = original.translate(_TABLE)
+    # 먼저 CRLF의 CR 및 보이지 않는 글자의 원문 위치를 보존.
     gone = [m.start() for m in _REMOVE_RE.finditer(original)]
     removed = sum(1 for i in gone if original[i] != "\r")
-    if not gone:
-        return text, None, removed
-    import numpy as np
-    omap = np.delete(np.arange(len(original), dtype=np.int64), gone)
+    # CRLF는 하나의 LF로 바꾸고 단독 CR은 LF로 살린다.
+    text = original.replace("\r\n", "\n").translate(_TABLE)
+    omap = None
+    if gone:
+        import numpy as np
+        omap = np.delete(np.arange(len(original), dtype=np.int64), gone)
+    # NFC 전체 변환이 아닌 현대 한글 자모 합성만 적용. 원본 위치는 첫 자모를 가리킨다.
+    merges = []
+    def compose(m):
+        result = unicodedata.normalize("NFC", m.group())
+        if len(result) < len(m.group()):
+            merges.extend(range(m.start() + len(result), m.end()))
+        return result
+    if _JAMO_RE.search(text):
+        old_len = len(text)
+        text = _JAMO_RE.sub(compose, text)
+        if merges:
+            import numpy as np
+            if omap is None:
+                omap = np.arange(old_len, dtype=np.int64)
+            omap = np.delete(omap, merges)
     return text, omap, removed
 
 
-def read_document(path: str) -> Document:
+def read_document(path: str, encoding: str = "auto") -> Document:
     if path.lower().endswith(".epub"):
-        original, enc = _read_epub(path), "epub"
+        try:
+            original, enc = _read_epub(path), "epub"
+        except (zipfile.BadZipFile, ET.ParseError, KeyError) as e:
+            raise DecodeError("EPUB 파일 또는 내부 목차가 손상되었습니다.") from e
     else:
         with open(path, "rb") as f:
-            original, enc = _decode(f.read())
+            original, enc = _decode(f.read(), encoding)
     text, omap, removed = normalize_for_analysis(original)
     return Document(path=path, original=original, text=text, offset_map=omap,
                     encoding=enc, removed_invisible=removed)

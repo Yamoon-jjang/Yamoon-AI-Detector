@@ -54,12 +54,17 @@ def _make_lm(args):
 
 
 def cmd_analyze(args):
+    from .reader import DecodeError
     an = Analyzer(Options(sensitivity=args.sens, translation_mode=args.translation,
                           profile_path=args.profile or Options().profile_path), _make_lm(args))
     os.makedirs(args.out, exist_ok=True)
     rows = []
     for f in _files(args.files):
-        res, doc = an.analyze_file(f)
+        try:
+            res, doc = an.analyze_file(f, encoding=args.encoding)
+        except DecodeError as e:
+            print(f"{f}: {e}", file=sys.stderr)
+            return 1
         stem = os.path.splitext(os.path.basename(f))[0]
         write_json(res, os.path.join(args.out, stem + ".판독.json"))
         with open(os.path.join(args.out, stem + ".판독.html"), "w", encoding="utf-8") as fh:
@@ -150,15 +155,21 @@ def cmd_calibrate(args):
         rows = list(csv.DictReader(fh))
     rows = [r for r in rows if r["label"] in ("0", "1")]       # 혼합은 보정에서 제외, 검증에만
     base = json.load(open(args.base, encoding="utf-8"))
-    # 측정 안 된 값(표본 부족 등, 빈 칸)은 그 특징의 중앙값으로 채운다(판독 때 '중립'과 같은 뜻)
-    feats = [k for k in base["features"] if rows and k in rows[0]
-             and sum(1 for r in rows if r.get(k) not in (None, "", "None")) >= max(2, len(rows) // 2)]
+    train, test = _split_by_author(rows, args.holdout)
+    if {r["label"] for r in train} != {"0", "1"} or (test and {r["label"] for r in test} != {"0", "1"}):
+        print("보정 중단: 학습·보류 세트 각각 사람/AI 자료가 필요합니다. 작가별 자료를 늘리세요.", file=sys.stderr)
+        return 1
+    # 특징 선택 및 결측값 대체 기준은 학습 자료에서만 계산한다. 보류 세트 유출 방지.
+    feats = [k for k in base["features"] if train and k in train[0]
+             and sum(1 for r in train if r.get(k) not in (None, "", "None")) >= max(2, len(train) // 2)]
+    if not feats:
+        print("보정 중단: 충분한 유효 특징이 없습니다.", file=sys.stderr)
+        return 1
     med = {}
     for k in feats:
-        vals = sorted(float(r[k]) for r in rows if r.get(k) not in (None, "", "None"))
-        med[k] = vals[len(vals) // 2]
+        vals = sorted(float(r[k]) for r in train if r.get(k) not in (None, "", "None"))
+        med[k] = sum(vals) / len(vals)
     val = lambda r, k: float(r[k]) if r.get(k) not in (None, "", "None") else med[k]
-    train, test = _split_by_author(rows, args.holdout)
     X = np.array([[val(r, k) for k in feats] for r in train])
     y = np.array([int(r["label"]) for r in train])
     mu, sd = X.mean(0), X.std(0) + 1e-9
@@ -234,18 +245,28 @@ def cmd_eval(args):
     AUROC는 화면의 큰 숫자(AI 문체 의심도)로 계산한다. 판정 불가는 빼지 않고 따로 센다."""
     an = Analyzer(Options(sensitivity=args.sens, profile_path=args.profile or Options().profile_path), _make_lm(args))
     rows = []
+    from .reader import DecodeError
     for f, lab, author in _labeled(args.folder):
-        res, _ = an.analyze_file(f)
+        try:
+            res, _ = an.analyze_file(f)
+        except DecodeError as e:
+            rows.append((os.path.basename(f), lab, None, "decode_error", "읽기 오류: " + str(e)))
+            continue
         sm = res["summary"]
         rows.append((os.path.basename(f), lab, sm.get("ai_rate"), sm["verdict"], sm["verdict_ko"]))
-    judged = [r for r in rows if r[3] not in ("unknown", "not_korean")]
+    judged = [r for r in rows if r[3] not in ("unknown", "not_korean", "decode_error")]
     flagged = lambda r: r[3] in ("ai", "mixed")
     hum = [r for r in judged if r[1] == 0]
     ai = [r for r in judged if r[1] == 1]
     mix = [r for r in judged if r[1] == 2]
-    print(f"[문서 단위 · 화면과 같은 판정] 사람 {len(hum)}편 · AI {len(ai)}편 · 혼합 {len(mix)}편 · 판정 불가 {len(rows) - len(judged)}편")
-    print(f"  사람 글 오판율(AI·혼합으로 판정): {sum(map(flagged, hum)) / max(1, len(hum)):.3f}")
-    print(f"  AI 글 탐지율(AI·혼합으로 판정): {sum(map(flagged, ai)) / max(1, len(ai)):.3f}")
+    errors = sum(r[3] == "decode_error" for r in rows)
+    print(f"[문서 단위 · 화면과 같은 판정] 사람 {len(hum)}편 · AI {len(ai)}편 · 혼합 {len(mix)}편 · 판정 불가 {len(rows)-len(judged)-errors}편 · 읽기 오류 {errors}편")
+    for k, label in ((0, "사람"), (1, "AI"), (2, "혼합")):
+        n = sum(r[1] == k for r in rows)
+        if n:
+            print(f"  {label} 판독 성공 범위: {sum(r[1] == k for r in judged)}/{n}")
+    print(f"  사람 글 오판율(AI·혼합으로 판정): {sum(map(flagged, hum)) / len(hum):.3f}" if hum else "  사람 글 오판율: 계산 불가")
+    print(f"  AI 글 탐지율(AI·혼합으로 판정): {sum(map(flagged, ai)) / len(ai):.3f}" if ai else "  AI 글 탐지율: 계산 불가")
     if mix:
         print(f"  혼합 글 찾아냄: {sum(map(flagged, mix)) / len(mix):.3f}")
     y = [0] * len(hum) + [1] * len(ai)
@@ -254,7 +275,7 @@ def cmd_eval(args):
     print(f"  AUROC(문체 의심도): {au:.3f}" if au == au else "  AUROC: 계산 불가(사람·AI 글이 모두 있어야 함)")
     if len(hum) < 300:
         print(f"  ※ 사람 글 {len(hum)}편: 오판율 1% 이하를 말하려면 300편 이상 필요(오판 0건 기준)")
-    wrong = [r for r in rows if (r[1] == 0 and flagged(r)) or (r[1] in (1, 2) and not flagged(r))]
+    wrong = [r for r in rows if (r[1] == 0 and flagged(r)) or r[3] in ("unknown", "not_korean", "decode_error") or (r[1] in (1, 2) and not flagged(r))]
     if wrong:
         print("  틀린 판정:")
         for r in wrong[:30]:
@@ -285,7 +306,9 @@ def main(argv=None):
         p.add_argument("--max-tokens", type=int, default=512)
 
     a = sub.add_parser("analyze")
+    from .reader import ENCODINGS
     a.add_argument("files", nargs="+")
+    a.add_argument("--encoding", default="auto", choices=ENCODINGS)
     a.add_argument("-o", "--out", default="판독결과")
     a.add_argument("--sens", default="normal", choices=["strict", "normal", "lenient"])
     a.add_argument("--translation", action="store_true", help="번역 소설: 번역투를 AI 점수에서 뺌")
@@ -322,7 +345,7 @@ def main(argv=None):
     n.set_defaults(fn=cmd_train_ngram)
 
     args = ap.parse_args(argv)
-    args.fn(args)
+    return args.fn(args)
 
 
 if __name__ == "__main__":

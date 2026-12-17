@@ -24,10 +24,10 @@ from .signals.patterns import PatternDictionary, pattern_info, scan
 RESULT_SCHEMA = 1
 
 
-_RE_HAN = re.compile("[\uac00-\ud7a3\u3131-\u318e]")
+_RE_HAN = re.compile("[\uac00-\ud7a3\u3131-\u318e\u1100-\u11ff\ua960-\ua97f\ud7b0-\ud7ff]")
 _RE_LAT = re.compile("[A-Za-z]")
-_RE_CJK = re.compile("[\u4e00-\u9fff]")
-_RE_KANA = re.compile("[\u3040-\u30ff]")
+_RE_CJK = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U000323af]")
+_RE_KANA = re.compile("[\u3040-\u30ff\uff66-\uff9f]")
 
 
 def _count(rx, text: str) -> int:
@@ -186,12 +186,12 @@ class Analyzer:
             for h in pres.hits:
                 hits_by_para.setdefault(h.para, []).append(h)
         for i, (u, us) in enumerate(zip(units_out, scores)):
-            nb = [probs[j] for j in (i - 1, i + 1) if 0 <= j < len(probs)]
-            delta = (u["prob"] - sum(nb) / len(nb)) if nb else None
+            nb = [probs[j] for j in (i - 1, i + 1) if 0 <= j < len(probs) and units_out[j]["verdict"] != "unknown"]
+            delta = (u["prob"] - sum(nb) / len(nb)) if nb and u["verdict"] != "unknown" else None
             names = [pattern_info(self.pdict, h.pid).name
                      for p in u["paragraphs"] for h in hits_by_para.get(p, []) if h.counted
                      and pattern_info(self.pdict, h.pid).category != "human"]
-            u["reasons"] = reasons(us, u["features"], self.profile, names, delta)
+            u["reasons"] = reasons(us, u["features"], self.profile, names, delta) if u["verdict"] != "unknown" else ["판독 가능한 한국어 구간의 길이·조건을 충족하지 못했습니다."]
 
         has_direct = bool(pres and pres.direct_evidence) and lang_ok
         doc_sum = aggregate(units_out, self.profile, sens, has_direct)
@@ -200,9 +200,14 @@ class Analyzer:
             doc_sum["alt_rate"] = alt.get("ai_rate")          # 번역 문체까지 포함해 본 의심도
             doc_sum["alt_verdict"] = alt.get("verdict")
         if not lang_ok:
-            doc_sum = {"prob": None, "verdict": "not_korean", "share_ai": 0.0, "share_mixed": 0.0}
+            doc_sum = {"prob": None, "verdict": "not_korean", "share_ai": 0.0, "share_mixed": 0.0, "coverage": 0.0, "share_unknown": 1.0}
         rep(0.985, "verdict", len(seg.units), len(seg.units))
-        cps = change_points(probs)
+        cps = []
+        start = 0
+        for i, u in enumerate(units_out + [{"verdict": "unknown"}]):
+            if u["verdict"] == "unknown":
+                cps.extend(start + k for k in change_points(probs[start:i]))
+                start = i + 1
 
         rep(0.99, "verdict", len(seg.units), len(seg.units))
         # 문장별 참고 점수(색칠용): 단위 점수 + 그 문장 흔적
@@ -222,7 +227,7 @@ class Analyzer:
                 adj += (-0.6 if cat == "human" else 0.6) * min(h.weight, 3.0) * (1 if h.counted else 0.4)
             sent_out.append({"index": si, "para": s.para, "dialogue": s.dialogue,
                              "start": doc.to_original(s.start), "end": doc.to_original(s.end),
-                             "prob": sigmoid(lg + adj)})
+                             "prob": sigmoid(lg + adj) if u and u["verdict"] != "unknown" else None})
 
         rep(0.995, "verdict", len(seg.units), len(seg.units))
         # 흔적 목록(범주·횟수·영향·예시)
@@ -260,7 +265,7 @@ class Analyzer:
         # 신호별 문서 평균(요약 막대용)
         sig_bars = {}
         for name in self.profile.data["features"]:
-            vals = [(u["contributions"].get(name), u["chars"]) for u in units_out if name in u["contributions"]]
+            vals = [(u["contributions"].get(name), u["chars"]) for u in units_out if u["verdict"] != "unknown" and name in u["contributions"]]
             if vals:
                 tot = sum(c for _, c in vals) or 1
                 sig_bars[name] = sum(v * c for v, c in vals) / tot
@@ -269,7 +274,7 @@ class Analyzer:
         # 문장 단위 집계(화면 요약용): 의심 문장 = 판정이 AI·혼합인 구간 안에서 참고 점수가 높은 문장
         sus_units = {p for u in units_out if u["verdict"] in ("ai", "mixed") for p in u["paragraphs"]}
         n_sent = sum(1 for s in sent_out if s["prob"] is not None)
-        n_sus = sum(1 for s in sent_out if s["para"] in sus_units and s["prob"] >= 0.6)
+        n_sus = sum(1 for s in sent_out if s["para"] in sus_units and s["prob"] is not None and s["prob"] >= 0.6)
         return {
             "schema": RESULT_SCHEMA,
             "app_version": __version__,
@@ -317,7 +322,7 @@ class Analyzer:
             "labels": LABELS,
         }
 
-    def analyze_file(self, path: str, progress=None) -> tuple[dict, Document]:
-        doc = read_document(path)
+    def analyze_file(self, path: str, progress=None, encoding="auto") -> tuple[dict, Document]:
+        doc = read_document(path, encoding=encoding)
         return self.analyze_document(doc, progress), doc
 

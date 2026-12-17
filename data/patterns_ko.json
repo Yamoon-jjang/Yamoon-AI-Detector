@@ -1,5 +1,5 @@
 {
- "version": "0.1.1",
+ "version": "1.0.6",
  "description": "한국어 소설용 AI 흔적 패턴 사전(F 신호). 범주·심각도·적용 조건·사람 소설 기준 빈도를 함께 적는다. 분류 체계는 im-not-ai(MIT)·Wikipedia Signs of AI writing을 참고했고, 소설용 패턴과 수치는 이 앱 데이터로 다시 맞춘다.",
  "severity": {
   "S1": "한 번만 나와도 강한 증거(직접 증거). 서술에서 나올 때만.",
@@ -48,13 +48,13 @@
   },
   {
    "id": "CB03",
-   "name": "\"물론입니다! 아래는\"",
+   "name": "일반적인 응답 도입 표현",
    "category": "chatbot",
-   "severity": "S1",
+   "severity": "S3",
    "context": "outside",
    "regex": "^(?:물론(?:입니다|이죠)|네[,!]\\s*(?:알겠습니다|좋습니다))[!.]?",
    "human_per_k": 0.0,
-   "explain": "요청에 답하는 챗봇 도입부입니다.",
+   "explain": "일상 대화에서도 나올 수 있어 다른 유형과 겹칠 때만 약한 신호로 셉니다.",
    "source": "Wikipedia: Signs of AI writing"
   },
   {
@@ -74,9 +74,9 @@
    "category": "chatbot",
    "severity": "S1",
    "context": "outside",
-   "regex": "^(?:아래는|다음은|이하는).{0,30}(?:입니다|예요|이에요)[.!]?$",
+   "regex": "^(?:아래는|다음은|이하는)\\s*(?:요청하신|작성한|생성한|수정한|번역한)\\s*.{0,25}(?:소설|원고|초안|번역문|이야기|문단|글|버전|장면).{0,8}(?:입니다|예요|이에요)[.!]?$",
    "human_per_k": 0.0,
-   "explain": "결과물을 소개하는 챗봇 문장입니다.",
+   "explain": "요청이나 생성·수정 결과물을 명시적으로 소개하는 답변형 표현입니다.",
    "source": "Wikipedia: Signs of AI writing"
   },
   {
