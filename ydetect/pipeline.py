@@ -220,7 +220,11 @@ class Analyzer:
             from .fiction_review import review
             review_ranges = review(doc, seg, units_out, doc_sum, self.profile, sens, rep)
         if not lang_ok:
-            doc_sum = {"prob": None, "verdict": "not_korean", "share_ai": 0.0, "share_mixed": 0.0, "coverage": 0.0, "share_unknown": 1.0}
+            # 완전히 제외된 소개/요약은 외국어가 아니라 판독할 본문이 없는 경우이다.
+            no_body = not body.strip() and any(excluded for _, _, excluded in prepared[0])
+            doc_sum = {"prob": None, "verdict": "unknown" if no_body else "not_korean", "share_ai": 0.0, "share_mixed": 0.0, "coverage": 0.0, "share_unknown": 1.0}
+            if no_body:
+                doc_sum["reason"] = "no_body"
         rep(0.985, "verdict", len(seg.units), len(seg.units))
         cps = []
         start = 0
@@ -328,7 +332,7 @@ class Analyzer:
                                                     if p.category != "human"), 2),
                       "seconds": round(time.time() - t0, 2),
                       "stage_seconds": _close_stages(stage_sec, cur)},
-            "summary": {**doc_sum, "verdict_ko": VERDICT_KO[doc_sum["verdict"]],
+            "summary": {**doc_sum, "verdict_ko": "판정 불가(본문 없음)" if doc_sum.get("reason") == "no_body" else VERDICT_KO[doc_sum["verdict"]],
                         "direct_evidence": len(pres.direct_evidence) if pres else 0,
                         "change_points": cps,
                         "signal_contributions": sig_bars,

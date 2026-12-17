@@ -113,6 +113,24 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.run_job(j)["state"],"done")
         self.assertEqual(self.request("/api/result/"+j)["original"],text)
         self.assertEqual(self.request("/api/paste",{"text":text})["id"],j)
+    def test_paste_minimum_body_and_metadata_only(self):
+        marked = "[작품 소개]\n" + "소개문입니다. "*200 + "\n[소개 끝]\n[간략 요약]\n요약문.\n[요약 끝]"
+        count_before=len(self.request("/api/state")["jobs"])
+        for text in ("가"*499, "가 "*499, marked, marked+"\n"+"가"*499):
+            r=self.request("/api/paste",{"text":text})
+            self.assertIn("error",r)
+        self.assertEqual(len(self.request("/api/state")["jobs"]),count_before)
+        self.assertIn("id",self.request("/api/paste",{"text":"가"*500}))
+        jid=self.request("/api/upload?name=metadata-only.txt",marked.encode("utf-8"))["id"]
+        self.assertEqual(self.run_job(jid)["state"],"done")
+        result=self.request("/api/result/"+jid)["result"]
+        self.assertEqual(result["summary"]["verdict"],"unknown")
+        self.assertEqual(result["summary"]["reason"],"no_body")
+        self.assertEqual(result["stats"]["body_chars"],0)
+        self.assertEqual(result["stats"]["units"],0)
+        self.assertIn("본문 없음",result["summary"]["verdict_ko"])
+        with urlopen(self.base+"/api/report/"+jid) as resp:
+            self.assertIn("본문 없음",resp.read().decode("utf-8"))
     def test_eval_decode_error_does_not_abort(self):
         d=Path(self.temp.name)
         a=d/"human.txt"; a.write_text(TEXT,encoding="utf-8")

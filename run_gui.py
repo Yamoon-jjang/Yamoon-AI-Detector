@@ -17,9 +17,16 @@ if sys.platform.startswith("win") and hasattr(os, "add_dll_directory"):
             except OSError:
                 pass
 
+instance = None
+open_window = "--no-window" not in sys.argv
 try:
+    if open_window and sys.platform.startswith("win"):
+        from ydetect.instance import Instance, acquire_or_focus
+        instance = Instance()
+        if not acquire_or_focus(instance):
+            sys.exit(0)
     from ydetect.server import main
-    main(open_window="--no-window" not in sys.argv)
+    main(open_window=open_window)
 except Exception:
     home = os.path.dirname(HERE) if os.path.basename(HERE).lower() == "app" else HERE
     with open(os.path.join(home, "오류기록.txt"), "a", encoding="utf-8") as f:
@@ -27,3 +34,7 @@ except Exception:
     if sys.platform.startswith("win"):
         import ctypes
         ctypes.windll.user32.MessageBoxW(None, "시작하지 못했습니다. 오류기록.txt를 보세요.", "야문 AI 문장 판독기", 0x10)
+
+finally:
+    if instance is not None:
+        instance.close()

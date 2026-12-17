@@ -382,7 +382,7 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
         </div>
         <div class="card input" id="inCard">
           <div class="tabox">
-            <textarea id="ta" placeholder="판독할 글을 붙여 넣으세요 (300자 이상)"></textarea>
+            <textarea id="ta" placeholder="판독할 소설 본문을 붙여 넣으세요 (공백 제외 500자 이상)"></textarea>
             <div class="drop" id="drop">
               <div class="dbtns">
                 <button class="btn-up" id="bFile"><svg class="i" viewBox="0 0 24 24"><path d="M12 16V4M6 10l6-6 6 6M4 20h16"/></svg>파일 올리기</button>
@@ -716,7 +716,9 @@ document.addEventListener("drop",async e=>{drop.classList.remove("over");const f
 /* 판독 */
 $("#bRun").onclick=async()=>{
   const t=$("#ta").value.trim();
-  if(t){const pr=await post("/api/paste",{text:t});$("#ta").value="";
+  if(t){const pr=await post("/api/paste",{text:t});
+    if(pr.error){await ask("붙여넣기 안내",esc(pr.error),[{t:"확인",v:"ok",pri:true}]);return}
+    $("#ta").value="";
     if(pr.dup){selId=pr.id;toast(`같은 글이 이미 목록에 있습니다 · ${pr.name}`)}else selId=pr.id}
   await refresh();
   if(!ST.jobs.length){toast("판독할 글을 붙여 넣거나 파일을 올려 주세요.");return}
@@ -856,6 +858,7 @@ document.addEventListener("click",e=>{const g=e.target.closest("[data-goto]");if
 /* 의심도 옆 쉬운 안내(확연할 때만 단정에 가깝게, 애매하면 애매하다고) */
 function hint(s){
   const v=s.verdict, r=s.ai_rate??s.prob;
+  if(s.reason==="no_body")return {t:"소개·요약을 제외하면 판독할 본문이 없습니다.",s:"본문 없음",c:"var(--mute)"};
   if(v==="unknown"||v==="not_korean"||r==null)return {t:"짧거나 한국어가 아니라 판단하지 않았습니다",s:"판단하지 않음",c:"var(--mute)"};
   if(s.score_model){
     const h=v==="ai"?{t:"AI 쪽 문체 신호가 높습니다. 작성 주체의 확정은 아닙니다.",s:"AI 쪽 문체 신호 높음",c:VCOL.ai}:v==="human"?{t:"사람 쪽 문체 신호입니다. 일부 AI 사용 가능성은 배제할 수 없습니다.",s:"사람 쪽 문체 신호",c:VCOL.human}:{t:"문체 신호가 경계에 있거나 별도 근거가 있습니다. 부분 범위를 확인하세요.",s:"판단 유보 · 근거 확인",c:VCOL.uncertain};
@@ -916,7 +919,7 @@ function renderScore(){
   const icon={ai:"!",mixed:"~",uncertain:"?",human:"✓",unknown:"?",not_korean:"?"}[v];
   $("#vTitle").innerHTML=`<i style="background:${VBG[v]}">${icon}</i><span style="color:${VCOL[v]}">${esc(s.verdict_ko)}</span>`;
   const ns=st.judged_sentences??st.sentences;
-  $("#vSub").textContent=v==="not_korean"?"한국어 글이 아니어서 판정하지 않았습니다. 이 판독기는 한국어 소설 전용입니다.":
+  $("#vSub").textContent=s.reason==="no_body"?"작품 소개·간략 요약은 판독 대상에서 제외됩니다. 소설 본문을 넣어 주세요.":v==="not_korean"?"한국어 글이 아니어서 판정하지 않았습니다. 이 판독기는 한국어 소설 전용입니다.":
     v==="unknown"?"글이 짧아 판정할 수 없습니다. 300자 이상이 필요합니다.":
     `${fmt(ns)}문장 가운데 ${fmt(st.suspicious_sentences)}문장이 AI 쪽으로 보이는 구간에 있습니다.`;
   const units=res.units.filter(u=>u.verdict!=="unknown");
@@ -931,7 +934,7 @@ function renderScore(){
   if(s.style_wide)$("#vChk").innerHTML+=`<div class="rnote">AI가 즐겨 쓰는 흔적 표현은 적지만 글 전체의 문체가 AI 쪽입니다. 번역·교정 또는 사람의 문체에서도 나타날 수 있습니다.</div>`;
   $("#vDirect").innerHTML=s.direct_evidence?`<span class="direct">챗봇 답변형 표현 ${s.direct_evidence}건: 문맥 확인 필요</span>`:"";
   const trNote=res.options.translation_mode?`<div class="rnote" style="background:var(--pri2)"><b>번역 소설 설정으로 판독했습니다.</b> 기존 번역투 완화 판독을 적용했습니다. <b>원작의 작성 주체는 판별할 수 없습니다.</b>${s.alt_rate!=null?` 번역문을 그대로 보면 의심도 <b>${scoreFmt(s.alt_rate)}</b>(${esc(VSHORT[s.alt_verdict]||"")})입니다. <b>AI로 번역·교정했는지</b> 알아보려면 이 값을 보거나 번역 소설을 끄고 판독하세요.`:""}</div>`:"";
-  $("#vWarn").innerHTML=trNote+(s.score_model?`<div class="warnb">제한된 한국어 소설 자료에서 보정한 문체 지수입니다. 미탐지·오탐지 가능성이 있으며 작성 주체를 확정하지 않습니다.</div>`:res.profile_calibrated?"":`<div class="warnb">아직 데이터로 보정하지 않은 임시 기준값입니다. 오판을 줄이도록 높게 잡았으며, [정확도 시험]으로 기준을 맞춰 갈 예정입니다.</div>`);
+  $("#vWarn").innerHTML=s.reason==="no_body"?"":trNote+(s.score_model?`<div class="warnb">제한된 한국어 소설 자료에서 보정한 문체 지수입니다. 미탐지·오탐지 가능성이 있으며 작성 주체를 확정하지 않습니다.</div>`:res.profile_calibrated?"":`<div class="warnb">아직 데이터로 보정하지 않은 임시 기준값입니다. 오판을 줄이도록 높게 잡았으며, [정확도 시험]으로 기준을 맞춰 갈 예정입니다.</div>`);
   $("#optNote").textContent=`민감도 ${({strict:"엄격",normal:"보통",lenient:"관대"})[res.options.sensitivity]}${res.options.translation_mode?" · 번역 소설":""}`;
   $("#trN").textContent=res.traces.filter(t=>t.category!=="human").length;
 }

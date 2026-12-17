@@ -139,6 +139,8 @@ def render(res: dict, original: str) -> str:
         f'<div class="sr"><span>{_e(res["labels"].get(k, k))}</span><div class="bar"><div style="width:{min(100, abs(x) * 40):.0f}%;background:{"#d63838" if x > 0 else "#1f9d55"}"></div></div><b>{x:+.2f}</b></div>'
         for k, x in sorted(s["signal_contributions"].items(), key=lambda kv: -abs(kv[1]))[:8])
     calib = "" if res["profile_calibrated"] else '<div class="warn">아직 데이터로 보정하지 않은 임시 기준값으로 계산했습니다. 수치는 방향을 보는 참고용입니다.</div>'
+    if s.get("reason") == "no_body":
+        calib = '<div class="note">작품 소개·간략 요약을 제외하면 판독할 소설 본문이 없습니다.</div>'
     if s.get("score_model"):
         th = s["score_thresholds"]
         calib = (f'<div class="warn">제한된 한국어 소설 자료에서 보정한 문체 지수입니다. '

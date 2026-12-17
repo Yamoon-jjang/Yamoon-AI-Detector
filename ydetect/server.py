@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__
-from .reader import ENCODINGS, DecodeError
+from .reader import ENCODINGS, DecodeError, normalize_for_analysis
 from .report import render, write_json, write_atomic
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))           # app 폴더
@@ -45,6 +45,9 @@ def log_error(text: str):
             f.write(time.strftime("[%Y-%m-%d %H:%M:%S] ") + text + "\n")
     except Exception:
         pass
+
+
+MIN_PASTE_CHARS = 500
 
 
 REPORT_SUFFIX = (".판독.html", ".판독.json")
@@ -454,6 +457,18 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/api/paste":
                 d = json.loads(self._body() or b"{}")
                 text = d.get("text", "")
+                if not isinstance(text, str):
+                    return self._json({"error": "글을 입력해 주세요."}, 400)
+                # 실제 분석용 사본과 같은 규칙으로 셈 (공백·제로폭·소개/요약 제외).
+                from .segment import prepare_spans
+                normalized, _, _ = normalize_for_analysis(text)
+                _, ranges = prepare_spans(normalized)
+                chars = sum(len(re.sub(r"\s", "", normalized[a:b])) for a, b in ranges)
+                total = len(re.sub(r"\s", "", normalized))
+                if not chars and total:
+                    return self._json({"error": "작품 소개·간략 요약을 제외하면 판독할 본문이 없습니다. 소설 본문을 붙여 넣으세요."}, 400)
+                if chars < MIN_PASTE_CHARS:
+                    return self._json({"error": f"붙여넣기는 본문 {MIN_PASTE_CHARS}자 이상이 필요합니다. 현재 {chars:,}자 (공백·소개/요약 제외)."}, 400)
                 sha = hashlib.sha1(text.encode("utf-8")).hexdigest()
                 with S.lock:
                     dup = find_dup(sha)
@@ -749,10 +764,19 @@ def main(open_window: bool = True, port: int = 0):
     threading.Thread(target=warm_up, daemon=True).start()
     # 창이 닫히면(앱 창 프로세스 종료 또는 신호 끊김) 서버도 끝낸다
     S.last_ping = time.time()
+    started = time.monotonic()
     while True:
         time.sleep(2)
-        if proc is not None and proc.poll() is not None and time.time() - S.last_ping > 8:
-            break
+        if proc is not None and time.time() - S.last_ping > 8:
+            if proc.poll() is not None:
+                break
+            # Chromium can leave its background process alive after the app window
+            # closes. Release the GUI mutex promptly, but never close a minimized
+            # window just because its periodic requests are throttled.
+            if sys.platform.startswith("win") and time.monotonic() - started > 15:
+                from .instance import find_window
+                if not find_window():
+                    break
         if open_window and time.time() - S.last_ping > 45:
             break
         if not open_window and os.environ.get("YDETECT_SERVER_FOREVER") != "1" and time.time() - S.last_ping > 600:
