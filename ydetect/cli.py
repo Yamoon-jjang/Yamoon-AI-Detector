@@ -260,7 +260,7 @@ def cmd_eval(args):
     ai = [r for r in judged if r[1] == 1]
     mix = [r for r in judged if r[1] == 2]
     errors = sum(r[3] == "decode_error" for r in rows)
-    print(f"[문서 단위 · 화면과 같은 판정] 사람 {len(hum)}편 · AI {len(ai)}편 · 혼합 {len(mix)}편 · 판정 불가 {len(rows)-len(judged)-errors}편 · 읽기 오류 {errors}편")
+    print(f"[문서 단위 · 화면과 같은 판정] 사람 {len(hum)}편 · AI {len(ai)}편 · 혼합 {len(mix)}편 · 판정 불가 {len(rows)-len(judged)-errors}편 · 읽기 오류 {errors}편 · 판단 유보 {sum(r[3] == 'uncertain' for r in rows)}편")
     for k, label in ((0, "사람"), (1, "AI"), (2, "혼합")):
         n = sum(r[1] == k for r in rows)
         if n:
@@ -275,9 +275,9 @@ def cmd_eval(args):
     print(f"  AUROC(문체 의심도): {au:.3f}" if au == au else "  AUROC: 계산 불가(사람·AI 글이 모두 있어야 함)")
     if len(hum) < 300:
         print(f"  ※ 사람 글 {len(hum)}편: 오판율 1% 이하를 말하려면 300편 이상 필요(오판 0건 기준)")
-    wrong = [r for r in rows if (r[1] == 0 and flagged(r)) or r[3] in ("unknown", "not_korean", "decode_error") or (r[1] in (1, 2) and not flagged(r))]
+    wrong = [r for r in rows if (r[1] == 0 and flagged(r)) or r[3] in ("uncertain", "unknown", "not_korean", "decode_error") or (r[1] in (1, 2) and not flagged(r))]
     if wrong:
-        print("  틀린 판정:")
+        print("  틀린 판정 또는 판단 유보:")
         for r in wrong[:30]:
             print(f"    {({0: '사람', 1: 'AI', 2: '혼합'})[r[1]]}\t{r[4]}\t{'-' if r[2] is None else round(r[2] * 100)}\t{r[0]}")
     if args.out:

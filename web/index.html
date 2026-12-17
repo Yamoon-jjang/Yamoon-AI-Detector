@@ -347,6 +347,7 @@ svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-widt
 @media (max-width:1100px){.score{grid-template-columns:1fr}.body3{grid-template-columns:1fr}.panel{position:static}.wrap{padding:14px 18px 20px}
   .prog{grid-template-columns:1fr}.pl{border-right:0;border-bottom:1px solid var(--line)}}
 @media (max-width:760px){#topSteps{display:none}.pcards{grid-template-columns:1fr}.kpi{grid-template-columns:1fr 1fr}}
+.fineReview{background:var(--hl-mid);box-shadow:inset 0 -1px var(--mid);border-radius:2px}.nocolor .fineReview{background:none;box-shadow:none}.pill.uncertain{color:var(--mid)}
 </style>
 </head>
 <body>
@@ -560,14 +561,14 @@ const post=(p,b)=>api(p,{method:"POST",headers:{"Content-Type":"application/json
 const CATS=["chatbot","novel_cliche","translationese","ai_idiom","connective","structure","format","hedge","human"];
 const COL=Object.fromEntries(CATS.map(k=>[k,`var(--cat-${k})`]));
 const COLU=Object.fromEntries(CATS.map(k=>[k,`var(--catu-${k})`]));
-const VCOL={ai:"var(--ai)",mixed:"var(--mid)",human:"var(--hu)",unknown:"var(--mute)",not_korean:"var(--mute)"};
-const VBG={ai:"var(--ai-s)",mixed:"var(--mid-s)",human:"var(--hu-s)",unknown:"var(--mute)",not_korean:"var(--mute)"};
-const VSHORT={ai:"AI 쪽",mixed:"혼합",human:"사람 쪽",unknown:"판정 불가",not_korean:"한국어 아님"};
+const VCOL={ai:"var(--ai)",mixed:"var(--mid)",uncertain:"var(--mid)",human:"var(--hu)",unknown:"var(--mute)",not_korean:"var(--mute)"};
+const VBG={ai:"var(--ai-s)",mixed:"var(--mid-s)",uncertain:"var(--mid-s)",human:"var(--hu-s)",unknown:"var(--mute)",not_korean:"var(--mute)"};
+const VSHORT={ai:"AI 쪽",mixed:"혼합",uncertain:"판단 유보",human:"사람 쪽",unknown:"판정 불가",not_korean:"한국어 아님"};
 const STAGES=[["read","글 읽기·정리","인코딩을 알아내고, 보이지 않는 글자는 분석에서만 뺍니다"],
   ["segment","문장 나누기·형태소 분석","회차·문단·문장을 나누고 형태소를 분석해 300자 이상 구간으로 묶습니다"],
   ["style","문체 분석","구간마다 한국어 문체 수치 14가지를 사람 소설 기준과 비교합니다"],
   ["pattern","흔적 표현 찾기","AI 흔적 표현 54가지를 찾고, 사람 글에도 흔한 만큼은 빼고 셉니다"],
-  ["verdict","판정·근거 정리","독립 증거가 함께 있을 때만 AI로 판정하고 이유를 적습니다"]];
+  ["verdict","판정·근거 정리","기존 흔적과 문체·문법 신호를 검토하고 판정과 이유를 정리합니다."]];
 const DOCIC=`<svg class="i" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>`;
 const FAM={style:"문체 수치",pattern:"흔적 패턴",lm:"언어모델",ngram:"n-gram"};
 let ST={jobs:[],settings:{}}, cur=null, res=null, orig="", tab="doc", selUnit=null, showOnlySus=false, noColor=false, trFilter="all", trSort="infl";
@@ -753,7 +754,7 @@ function renderProgress(){
   if(!onProg){const b=$("#bStop");b.disabled=false;b.textContent="판독 중지";lastView=$("#result").classList.contains("hide")?"home":"result";show("progress");scrollTo(0,0)}
   if(!j)return;
   if(runId!==j.id){runId=j.id;runStart=j.started?j.started*1000:Date.now();for(const k in stageTime)delete stageTime[k]}
-  const p=j.progress||0, si=Math.max(0,STAGES.findIndex(x=>x[0]===(j.stage||"read")));
+  const p=j.progress||0, si=Math.max(0,STAGES.findIndex(x=>x[0]===(j.stage==="review"?"verdict":(j.stage||"read"))));
   if(!stageTime[si])stageTime[si]=Date.now();
   const n=j.total||0, k=si===2?(j.cur||0):si>2?n:0;
   $("#pName").textContent=j.name||"";
@@ -786,9 +787,21 @@ function mapWebOffsets(r){
   if(!astral.length)return r;
   const offset=i=>{let lo=0,hi=astral.length;while(lo<hi){const mid=(lo+hi)>>>1;if(astral[mid]<i)lo=mid+1;else hi=mid}return i+lo};
   const fix=x=>{if(typeof x.start==="number")x.start=offset(x.start);if(typeof x.end==="number")x.end=offset(x.end)};
-  for(const k of ["paragraphs","units","marks","sentences"])for(const x of r.result[k]||[])fix(x);
+  for(const k of ["paragraphs","units","marks","sentences","review_ranges"])for(const x of r.result[k]||[])fix(x);
   for(const t of r.result.traces||[])for(const x of t.examples||[])fix(x);
   return r;
+}
+const reviewMaps=new WeakMap();
+function reviewMap(R){
+  let m=reviewMaps.get(R);if(m)return m;
+  m=new Map();for(const h of R.review_ranges||[])for(const pi of h.paragraphs){if(!m.has(pi))m.set(pi,[]);m.get(pi).push(h)}
+  reviewMaps.set(R,m);return m;
+}
+function isSus(R,p,u){return !!(u&&(u.verdict==="ai"||u.verdict==="mixed"))||reviewMap(R).has(p.index)}
+function reviewText(O,a,b,hs){
+  let pos=a,h="";for(const x of hs||[]){const lo=Math.max(a,x.start,pos),hi=Math.min(b,x.end);if(hi<=lo)continue;
+    h+=esc(O.slice(pos,lo))+'<span class="fineReview" title="문법·문체 정밀 검토 범위">'+esc(O.slice(lo,hi))+'</span>';pos=hi}
+  return h+esc(O.slice(pos,b))
 }
 async function getResult(id,key){if(resCache[id]&&resCache[id].key===key)return resCache[id].r;
   const r=await api("/api/result/"+id);if(!r.result)return null;mapWebOffsets(r);resCache[id]={key,r};return r}
@@ -808,16 +821,17 @@ async function renderPreview(){
   $("#pvHead").innerHTML=`<span>판독 결과 <small class="phint">${done.length>1?`판독한 글 ${done.length}개 중 · 왼쪽 목록에서 고르기`:"방금 판독한 글"}</small></span>
     <span class="tag res" style="background:${VBG[v]}" title="${esc(j.name)}">${esc(j.name)} · ${fmt(st.chars)}자${when?" · "+when+" 판독":""}</span>`;
   // 가장 의심되는 구간 2개(없으면 점수가 높은 구간)
-  let us=R.units.filter(u=>u.verdict==="ai"||u.verdict==="mixed").sort((a,b)=>b.prob-a.prob);
+  let us=R.units.filter(u=>u.verdict==="ai"||u.verdict==="mixed");
+  us=us.concat((R.review_ranges||[]).map(h=>({...R.units[h.unit],start:h.start,end:h.end,paragraphs:h.paragraphs,prob:h.score,verdict:"uncertain",fine:true}))).sort((a,b)=>b.prob-a.prob);
   const extra=!us.length;
   if(extra)us=R.units.filter(u=>u.verdict!=="unknown").sort((a,b)=>b.prob-a.prob);
   us=us.slice(0,2);
   const marks=(R.marks||[]);
-  const ex=u=>{const p=R.paragraphs.find(p=>p.index===u.paragraphs[0]);const a=u.start,b=Math.min(u.end,a+220);let h="",pos=a;
+  const ex=u=>{const p=R.paragraphs.find(p=>p.index===u.paragraphs[0]);const a=u.start,b=Math.min(u.end,a+220,u.fine&&p?p.end:Infinity);if(u.fine)return '<span class="fineReview">'+esc(O.slice(a,b))+'</span>'+(b<u.end?"…":"");let h="",pos=a;
     for(const m of marks){if(m.start<pos||m.start>=b||m.end>b)continue;h+=esc(O.slice(pos,m.start))+`<span class="mk2" style="--c:${COLU[m.category]||"var(--mute)"}${m.category==="human"?";border-bottom-style:dotted":""}">${esc(O.slice(m.start,m.end))}</span>`;pos=m.end}
     return h+esc(O.slice(pos,b))+(b<u.end?"…":"")};
   const chapT=u=>{const c=R.chapters[u.chapter];return c?c.title:""};
-  const rows=us.map(u=>`<div class="srow"><span class="bd" style="background:${VBG[u.verdict]}">${Math.round(u.prob*100)}%</span><div><span class="pn2">${esc(chapT(u))} · ${u.paragraphs[0]+1}번째 문단</span><p class="ex2" data-goto="${u.index}">${ex(u)}</p></div></div>`).join("");
+  const rows=us.map(u=>`<div class="srow"><span class="bd" style="background:${VBG[u.verdict]}">${u.fine?"검토":Math.round(u.prob*100)+"%"}</span><div><span class="pn2">${esc(chapT(u))} · ${u.paragraphs[0]+1}번째 문단</span><p class="ex2" data-goto="${u.index}" data-para="${u.paragraphs[0]}">${ex(u)}</p></div></div>`).join("");
   const cats=Object.entries(s.categories||{}).sort((a,b)=>b[1].share-a[1].share).slice(0,4);
   const ns=st.judged_sentences??st.sentences;
   $("#pvBody").innerHTML=`<div class="pstat"><span class="dot" style="background:${VBG[v]};box-shadow:0 0 0 4px var(--soft2)"></span><span style="color:${VCOL[v]}">${esc(s.verdict_ko)}</span></div>
@@ -832,11 +846,17 @@ async function renderPreview(){
   $("#pvFoot").innerHTML=`<div class="pvfoot2" style="grid-column:1/-1"><span>흔적 표현 <b>${fmt(st.trace_hits)}</b>건 · 1000자당 ${st.trace_per_k??"-"}건 <span class="muted">(사람 소설 평균 약 ${st.trace_base_per_k??"-"})</span></span><span class="sp"></span><button class="btn pri" id="pvOpen">결과 자세히 보기 ›</button></div>`;
   $("#pvOpen").onclick=()=>openResult(j.id);
 }
-document.addEventListener("click",e=>{const g=e.target.closest("[data-goto]");if(!g)return;const id=pvShown;if(!id)return;openResult(id).then(()=>gotoUnit(+g.dataset.goto))});
+document.addEventListener("click",e=>{const g=e.target.closest("[data-goto]");if(!g)return;const id=pvShown;if(!id)return;openResult(id).then(()=>gotoUnit(+g.dataset.goto,g.dataset.para==null?undefined:+g.dataset.para))});
 /* 의심도 옆 쉬운 안내(확연할 때만 단정에 가깝게, 애매하면 애매하다고) */
 function hint(s){
   const v=s.verdict, r=s.ai_rate??s.prob;
   if(v==="unknown"||v==="not_korean"||r==null)return {t:"짧거나 한국어가 아니라 판단하지 않았습니다",s:"판단하지 않음",c:"var(--mute)"};
+  if(s.score_model){
+    const h=v==="ai"?{t:"AI 쪽 문체 신호가 높습니다. 작성 주체의 확정은 아닙니다.",s:"AI 쪽 문체 신호 높음",c:VCOL.ai}:v==="human"?{t:"사람 쪽 문체 신호입니다. 일부 AI 사용 가능성은 배제할 수 없습니다.",s:"사람 쪽 문체 신호",c:VCOL.human}:{t:"문체 신호가 경계에 있거나 별도 근거가 있습니다. 부분 범위를 확인하세요.",s:"판단 유보 · 근거 확인",c:VCOL.uncertain};
+    if(s.evidence_override)h.extra="기존 흔적 근거를 별도로 고려한 판정";
+    else if(s.share_review>0)h.extra="문서 전체 지수와 별개로 정밀 검토 범위가 있습니다.";
+    return h;
+  }
   const x=r*100; let h;
   if(x>=70&&v==="ai")h={t:"AI가 쓴 글일 가능성이 큽니다",s:"AI 글일 가능성 큼",c:"var(--ai)"};
   else if(x>=50)h={t:"AI 문체가 많이 보입니다",s:"AI 문체 많음",c:"var(--ai)"};
@@ -876,17 +896,18 @@ $("#bReport").onclick=()=>post("/api/open-report",{id:cur});
 function renderScore(){
   const s=res.summary, st=res.stats, v=s.verdict, p=s.ai_rate??s.prob;
   $("#rName").textContent=res.file;
-  const SNAME={read:"글 읽기·정리",segment:"문장 나누기·형태소 분석",style:"문체 분석",pattern:"흔적 표현 찾기",lm:"언어모델",verdict:"판정·근거 정리"};
+  const SNAME={read:"글 읽기·정리",segment:"문장 나누기·형태소 분석",style:"문체 분석",pattern:"흔적 표현 찾기",review:"문체 정밀 검토",lm:"언어모델",verdict:"판정·근거 정리"};
   const stg=st.stage_seconds||{};
   const tip=Object.keys(stg).length?"단계별 걸린 시간\n"+Object.entries(stg).map(([k,v])=>`${SNAME[k]||k}: ${v}초`).join("\n"):"";
   $("#rMeta").innerHTML=`${fmt(st.chars)}자 · 회차 ${fmt(st.chapters)} · 문단 ${fmt(st.paragraphs)} · 문장 ${fmt(st.sentences)} · 인코딩 ${esc(res.encoding||"-")} · <span ${tip?`class="tsec" data-tip="${esc(tip)}"`:""}>${st.seconds}초</span>`;
   $("#score").className="card score "+v;
   { const h=hint(s); $("#sHint").innerHTML=`<span style="color:${h.c}">${esc(h.t)}</span>${h.extra?`<small>${esc(h.extra)}</small>`:""}<small>참고용 판정이며 증거가 아닙니다</small>`; }
   $("#sNum").innerHTML=(p==null?"-":Math.round(p*100))+"<small> / 100</small>";
-  const segs=[["낮음",0,.15,"var(--hu)"],["일부 의심",.15,.5,"var(--mid)"],["높음",.5,1,"var(--ai)"]];
+  const lo=s.score_thresholds?.low??.15,hi=s.score_thresholds?.high??.5;
+  const segs=[["낮음",0,lo,"var(--hu)"],[s.score_model?"판단 유보":"일부 의심",lo,hi,"var(--mid)"],["높음",hi,1,"var(--ai)"]];
   $("#sScale").innerHTML=segs.map(g=>`<div style="flex:${g[2]-g[1]};background:${g[3]}"></div>`).join("")+(p==null?"":`<span class="mk" style="left:calc(${p*100}% - 2px)"></span>`);
   $("#sLab").innerHTML=segs.map(g=>`<span style="flex:${g[2]-g[1]}" class="${p!=null&&p>=g[1]&&(p<g[2]||g[2]===1)?"on":""}">${g[0]}<br>${Math.round(g[1]*100)}~${Math.round(g[2]*100)}</span>`).join("");
-  const icon={ai:"!",mixed:"~",human:"✓",unknown:"?",not_korean:"?"}[v];
+  const icon={ai:"!",mixed:"~",uncertain:"?",human:"✓",unknown:"?",not_korean:"?"}[v];
   $("#vTitle").innerHTML=`<i style="background:${VBG[v]}">${icon}</i><span style="color:${VCOL[v]}">${esc(s.verdict_ko)}</span>`;
   const ns=st.judged_sentences??st.sentences;
   $("#vSub").textContent=v==="not_korean"?"한국어 글이 아니어서 판정하지 않았습니다. 이 판독기는 한국어 소설 전용입니다.":
@@ -894,17 +915,17 @@ function renderScore(){
     `${fmt(ns)}문장 가운데 ${fmt(st.suspicious_sentences)}문장이 AI 쪽으로 보이는 구간에 있습니다.`;
   const units=res.units.filter(u=>u.verdict!=="unknown");
   const nAi=units.filter(u=>u.verdict==="ai").length, nMx=units.filter(u=>u.verdict==="mixed").length;
-  $("#vChk").innerHTML=`✓ 본문 <b>${fmt(st.body_chars??st.chars)}자</b> · 판독 완료 <b>${fmt(units.length)}개 구간</b> · AI 쪽 구간 <b>${nAi}</b> · 혼합 구간 <b>${nMx}</b> · 흔적 표현 <b>${fmt(st.trace_hits)}건</b>${st.trace_per_k!=null?` <span data-tip="글 길이와 상관없이 비교할 수 있는 빈도입니다.&#10;사람 소설 평균은 흔적 표현 사전에 적어 둔 기준값의 합입니다.">(1000자당 ${st.trace_per_k}건 · 사람 소설 평균 약 ${st.trace_base_per_k}건)</span>`:""} · 사람 신호 <b>${fmt(st.human_signals)}건</b>`;
+  $("#vChk").innerHTML=`✓ 본문 <b>${fmt(st.body_chars??st.chars)}자</b> · 판독 완료 <b>${fmt(units.length)}개 구간</b> · AI 쪽 구간 <b>${nAi}</b> · 혼합 구간 <b>${nMx}</b> · 정밀 검토 <b>${fmt((res.review_ranges||[]).length)}개</b> · 흔적 표현 <b>${fmt(st.trace_hits)}건</b>${st.trace_per_k!=null?` <span data-tip="글 길이와 상관없이 비교할 수 있는 빈도입니다.&#10;사람 소설 평균은 흔적 표현 사전에 적어 둔 기준값의 합입니다.">(1000자당 ${st.trace_per_k}건 · 사람 소설 평균 약 ${st.trace_base_per_k}건)</span>`:""} · 사람 신호 <b>${fmt(st.human_signals)}건</b>`;
   if(st.excluded_chars>0)$("#vChk").innerHTML+=`<div class="rnote">번역기 작품 소개·간략 요약 ${fmt(st.excluded_chars)}자 제외 (본문 언어·점수·빈도에서 제외)</div>`;
   const ev=s.rate_evidence, sy=s.rate_style, ss=s.share_suspect, su=s.share_unknown;
   const pc1=x=>x==null?"-":(x>0&&x<0.01?"1% 미만":Math.round(x*100)+"%");
-  $("#vChk").innerHTML+=(p!=null)?`<div class="rbreak"><span><i style="background:var(--ai-s)"></i>AI 의심 구간 비중 <b>${pc1(ss)}</b> <span class="muted">(AI·혼합 판정 구간의 글자 비중)</span></span>
-    <span><i style="background:var(--mid)"></i>의심도 내역: 흔적 근거 ${pc1(ev)} · 문체만 ${pc1(sy)}</span>${su>0.005?`<span><i style="background:var(--line2)"></i>판정 불가 ${pc1(su)}</span>`:""}</div>`:"";
+  $("#vChk").innerHTML+=(p!=null)?`<div class="rbreak"><span><i style="background:var(--ai-s)"></i>AI 의심 구간 비중 <b>${pc1(ss)}</b> <span class="muted">(기존 AI·혼합 구간 및 정밀 검토 범위의 글자 비중)</span></span>
+    ${s.score_model?`<span><i style="background:var(--mid)"></i>정밀 검토 범위 ${pc1(s.share_review)} · 지수는 작성 비율이 아닙니다</span>`:`<span><i style="background:var(--mid)"></i>의심도 내역: 흔적 근거 ${pc1(ev)} · 문체만 ${pc1(sy)}</span>`}${su>0.005?`<span><i style="background:var(--line2)"></i>판정 불가 ${pc1(su)}</span>`:""}</div>`:"";
   if(s.coverage!=null)$("#vChk").innerHTML+=`<div class="rnote">판독 범위 ${pc1(s.coverage)} (분석 구간의 글자 기준). ${s.direct_only?"짧은 글의 답변형 표현만 잡았습니다. 전체 작성 주체를 뜻하지 않습니다.":"의심도와 의심 구간 비중은 판독된 구간 기준입니다."}</div>`;
   if(s.style_wide)$("#vChk").innerHTML+=`<div class="rnote">AI가 즐겨 쓰는 흔적 표현은 적지만 글 전체의 문체가 AI 쪽입니다. 번역·교정 또는 사람의 문체에서도 나타날 수 있습니다.</div>`;
   $("#vDirect").innerHTML=s.direct_evidence?`<span class="direct">챗봇 답변형 표현 ${s.direct_evidence}건: 문맥 확인 필요</span>`:"";
-  const trNote=res.options.translation_mode?`<div class="rnote" style="background:var(--pri2)"><b>번역 소설 설정으로 판독했습니다.</b> 번역 때문에 생기는 문체(쉼표·문장 길이·대명사 등)를 점수에서 제외했습니다. <b>원작의 작성 주체는 판별할 수 없습니다.</b>${s.alt_rate!=null?` 번역문을 그대로 보면 의심도 <b>${Math.round(s.alt_rate*100)}</b>(${esc(VSHORT[s.alt_verdict]||"")})입니다. <b>AI로 번역·교정했는지</b> 알아보려면 이 값을 보거나 번역 소설을 끄고 판독하세요.`:""}</div>`:"";
-  $("#vWarn").innerHTML=trNote+(res.profile_calibrated?"":`<div class="warnb">아직 데이터로 보정하지 않은 임시 기준값입니다. 오판을 줄이도록 높게 잡았으며, [정확도 시험]으로 기준을 맞춰 갈 예정입니다.</div>`);
+  const trNote=res.options.translation_mode?`<div class="rnote" style="background:var(--pri2)"><b>번역 소설 설정으로 판독했습니다.</b> 기존 번역투 완화 판독을 적용했습니다. <b>원작의 작성 주체는 판별할 수 없습니다.</b>${s.alt_rate!=null?` 번역문을 그대로 보면 의심도 <b>${Math.round(s.alt_rate*100)}</b>(${esc(VSHORT[s.alt_verdict]||"")})입니다. <b>AI로 번역·교정했는지</b> 알아보려면 이 값을 보거나 번역 소설을 끄고 판독하세요.`:""}</div>`:"";
+  $("#vWarn").innerHTML=trNote+(s.score_model?`<div class="warnb">제한된 한국어 소설 자료에서 보정한 문체 지수입니다. 미탐지·오탐지 가능성이 있으며 작성 주체를 확정하지 않습니다.</div>`:res.profile_calibrated?"":`<div class="warnb">아직 데이터로 보정하지 않은 임시 기준값입니다. 오판을 줄이도록 높게 잡았으며, [정확도 시험]으로 기준을 맞춰 갈 예정입니다.</div>`);
   $("#optNote").textContent=`민감도 ${({strict:"엄격",normal:"보통",lenient:"관대"})[res.options.sensitivity]}${res.options.translation_mode?" · 번역 소설":""}`;
   $("#trN").textContent=res.traces.filter(t=>t.category!=="human").length;
 }
@@ -917,7 +938,7 @@ function renderTabs(){
 /* 문서 보기 */
 let docStart=0,docLimit=400;   // 문서 보기는 [docStart, docLimit) 문단만 그린다(긴 소설에서 화면이 무거워지지 않게)
 function susList(){const uo={};res.units.forEach(u=>u.paragraphs.forEach(p=>uo[p]=u));
-  return showOnlySus?res.paragraphs.filter(p=>{const u=uo[p.index];return u&&(u.verdict==="ai"||u.verdict==="mixed")}):res.paragraphs}
+  return showOnlySus?res.paragraphs.filter(p=>{const u=uo[p.index];return isSus(res,p,u)}):res.paragraphs}
 function ensureShown(pi){   // 문단 pi가 그려지는 범위에 들게 한다. 범위를 바꿨으면 true
   const idx=susList().findIndex(p=>p.index===pi);if(idx<0||(idx>=docStart&&idx<docLimit))return false;
   docStart=Math.max(0,idx-150);docLimit=idx+250;return true}
@@ -930,7 +951,7 @@ function renderDoc(){
     <label class="sw"><input type="checkbox" id="noCol" ${noColor?"checked":""}><span class="t"></span>색 끄기</label>
     <span class="fnd"><input id="fq" type="search" placeholder="본문 찾기" value="${esc(FQ.q)}" data-tip="글 전체에서 찾습니다(Enter 다음, Shift+Enter 이전)"><span class="fn" id="fN"></span><button id="fPrev" title="이전 (Shift+Enter)">‹</button><button id="fNext" title="다음 (Enter)">›</button></span>
     <span class="sp" style="flex:1"></span>
-    <span class="legend"><span><i style="background:var(--hl-ai)"></i>AI 쪽</span><span><i style="background:var(--hl-mid)"></i>애매</span><span><i style="border-bottom:2px solid var(--catu-novel_cliche)"></i>흔적 표현</span><span><i style="border-bottom:2px dotted var(--catu-human)"></i>사람 신호</span></span>
+    <span class="legend"><span><i style="background:var(--hl-ai)"></i>AI 쪽</span><span><i style="background:var(--hl-mid)"></i>애매</span><span><i style="background:var(--mid);opacity:.6"></i>정밀 검토</span><span><i style="border-bottom:2px solid var(--catu-novel_cliche)"></i>흔적 표현</span><span><i style="border-bottom:2px dotted var(--catu-human)"></i>사람 신호</span></span>
     </div><div id="paras"></div></div>`;
   $("#onlySus").onchange=e=>{showOnlySus=e.target.checked;docStart=0;docLimit=400;drawParas()};
   $("#noCol").onchange=e=>{noColor=e.target.checked;$(".docv").classList.toggle("nocolor",noColor)};
@@ -959,8 +980,8 @@ function paraAt(pos){const P=res.paragraphs;let lo=0,hi=P.length-1;   // 위치�
 function findGo(){
   const pos=FQ.hits[FQ.i], p=paraAt(pos);findUI();if(!p)return;
   const u=res.units.find(u=>u.paragraphs.includes(p.index));
-  if(showOnlySus&&!(u&&(u.verdict==="ai"||u.verdict==="mixed"))){showOnlySus=false;$("#onlySus").checked=false}
-  if(ensureShown(p.index))drawParas();
+  const unfilter=showOnlySus&&!isSus(res,p,u);if(unfilter){showOnlySus=false;$("#onlySus").checked=false}
+  if(ensureShown(p.index)||unfilter)drawParas();
   findMark();
   const el=$("#p"+p.index);if(el)el.scrollIntoView({block:"center"});
 }
@@ -993,7 +1014,7 @@ function drawParas(){
   if(!marksSorted)marksSorted=(res.marks||[]).slice().sort((a,b)=>a.start-b.start);
   const chapStart={};res.chapters.forEach(c=>{if(c.units.length)chapStart[res.units[c.units[0]].paragraphs[0]]=c.title});
   let paras=res.paragraphs;
-  if(showOnlySus)paras=paras.filter(p=>{const u=unitOf[p.index];return u&&(u.verdict==="ai"||u.verdict==="mixed")});
+  if(showOnlySus)paras=paras.filter(p=>{const u=unitOf[p.index];return isSus(res,p,u)});
   const out=[];let mi=0;
   if(docStart>=paras.length)docStart=0;
   if(docStart>0)out.push(`<div class="more"><button class="btn" id="lessBtn">위 문단 더 보기 (${fmt(docStart)}개)</button></div>`);
@@ -1002,13 +1023,14 @@ function drawParas(){
     const u=unitOf[p.index];
     if(chapStart[p.index]!==undefined&&!showOnlySus)out.push(`<div class="chap">${esc(chapStart[p.index])}</div>`);
     while(mi<marksSorted.length&&marksSorted[mi].start<p.start)mi++;
+    const hs=reviewMap(res).get(p.index), rt=(a,b)=>reviewText(orig,a,b,hs);
     let pos=p.start,html="";
     for(let k=mi;k<marksSorted.length&&marksSorted[k].start<p.end;k++){const m=marksSorted[k];if(m.start<pos||m.end>p.end)continue;
-      html+=esc(orig.slice(pos,m.start))+`<span class="${m.category==="human"?"hm":"mk"}" style="--c:${COLU[m.category]||"var(--mute)"}" title="${esc(m.name)}">${esc(orig.slice(m.start,m.end))}</span>`;pos=m.end}
-    html+=esc(orig.slice(pos,p.end));
+      html+=rt(pos,m.start)+`<span class="${m.category==="human"?"hm":"mk"}" style="--c:${COLU[m.category]||"var(--mute)"}" title="${esc(m.name)}">${rt(m.start,m.end)}</span>`;pos=m.end}
+    html+=rt(pos,p.end);
     const first=u&&u.paragraphs[0]===p.index;
     if(p.excluded){out.push(`<div class="para" id="p${p.index}" data-u="" style="opacity:.55" title="번역기가 붙인 작품 소개·요약이라 판정에서 뺐습니다"><div class="bd"><span style="background:var(--line2);color:var(--sub)">제외</span></div><div class="tx">${esc(orig.slice(p.start,p.end))}</div></div>`);continue}
-    out.push(`<div class="para ${u&&selUnit===u.index?"sel":""}" id="p${p.index}" data-u="${u?u.index:""}"><div class="bd">${first?`<span style="background:${VBG[u.verdict]}">${u.verdict==="unknown"?"-":Math.round(u.prob*100)+"%"}</span>`:""}</div><div class="tx" style="background:${u&&u.verdict!=="unknown"?bg(u.prob):"transparent"}">${html}</div></div>`);
+    out.push(`<div class="para ${u&&selUnit===u.index?"sel":""}" id="p${p.index}" data-u="${u?u.index:""}"><div class="bd">${first?`<span style="background:${VBG[u.verdict]}">${u.verdict==="unknown"?"-":Math.round(u.prob*100)+"%"}</span>`:""}</div><div class="tx" style="background:${u&&u.verdict!=="unknown"&&(!res.summary.score_model||u.verdict==="ai"||u.verdict==="mixed")?bg(u.prob):"transparent"}">${html}</div></div>`);
   }
   if(paras.length>docLimit)out.push(`<div class="more"><button class="btn" id="moreBtn">아래 문단 더 보기 (${fmt(paras.length-docLimit)}개 남음)</button></div>`);
   if(!paras.length)out.push(`<p class="muted" style="padding:20px">의심 문단이 없습니다.</p>`);
@@ -1023,7 +1045,7 @@ document.addEventListener("click",e=>{const p=e.target.closest(".para");if(!p||p
   $$(".para.sel").forEach(x=>x.classList.remove("sel"));$$(`.para[data-u="${selUnit}"]`).forEach(x=>x.classList.add("sel"));renderPanel()});
 function gotoUnit(ui,para){
   tab="doc";selUnit=ui;const u=res.units[ui];const pi=para??u.paragraphs[0];
-  if(showOnlySus&&!(u.verdict==="ai"||u.verdict==="mixed"))showOnlySus=false;
+  if(showOnlySus&&!isSus(res,res.paragraphs[pi],u))showOnlySus=false;
   ensureShown(pi);
   renderTabs();renderPanel();
   const el=$("#p"+pi);if(el){el.scrollIntoView({block:"center"});el.querySelector(".tx").classList.add("flash")}
@@ -1037,7 +1059,7 @@ function renderPanel(){
     res.units.filter(u=>u.verdict!=="unknown").forEach(u=>Object.entries(u.families||{}).forEach(([k,v])=>{fams[k]=(fams[k]||0)+v*u.chars}));
     const tot=res.units.filter(u=>u.verdict!=="unknown").reduce((a,u)=>a+u.chars,0)||1;
     P.innerHTML=`<h4>① 판정 · 문서 전체</h4><div class="pv1" style="color:${VCOL[s.verdict]}">${esc(VSHORT[s.verdict])}<small>${(s.ai_rate??s.prob)==null?"":"AI 문체 의심도 "+Math.round((s.ai_rate??s.prob)*100)}</small></div>
-      <hr><h4>② 근거 · 신호 묶음별 기여</h4>${famBars(Object.fromEntries(Object.entries(fams).map(([k,v])=>[k,v/tot])))}
+      <hr><h4>② 근거 · 기존 흔적·문체 신호 기여</h4>${famBars(Object.fromEntries(Object.entries(fams).map(([k,v])=>[k,v/tot])))}
       <hr><h4>③ 문단을 눌러 보세요</h4><p class="muted" style="margin:0">문서 보기에서 문단을 누르면 그 문단의 판정·근거·이유가 여기에 나옵니다.</p>
       <hr><h4>④ 해설</h4><p class="muted" style="margin:0">LLM 해설 기능은 다음 버전에서 선택 기능으로 넣을 예정입니다. 판정에는 영향을 주지 않습니다.</p>`;
     return;
@@ -1049,8 +1071,9 @@ function renderPanel(){
   }
   const top=Object.entries(u.contributions||{}).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])).slice(0,6);
   P.innerHTML=`<h4>① 판정 · 선택한 구간 (문단 ${u.paragraphs[0]+1}${u.paragraphs.length>1?"~"+(u.paragraphs[u.paragraphs.length-1]+1):""})</h4>
-    <div class="pv1" style="color:${VCOL[u.verdict]}">${esc(VSHORT[u.verdict])}<small>AI 가능성 ${Math.round(u.prob*100)}% · ${fmt(u.chars)}자</small></div>
-    <hr><h4>② 근거 · 신호 묶음별 기여</h4>${famBars(u.families||{})}
+    <div class="pv1" style="color:${VCOL[u.verdict]}">${esc(VSHORT[u.verdict])}<small>기존 구간 점수 ${Math.round(u.prob*100)} · ${fmt(u.chars)}자</small></div>
+    ${u.review_score==null?"":`<p class="muted">정밀 문체 신호 ${Math.round(u.review_score*100)}점 · 이 구간 내 정밀 검토 범위 ${(res.review_ranges||[]).filter(h=>h.unit===u.index).length}개</p>`}
+    <hr><h4>② 근거 · 기존 흔적·문체 신호 기여</h4>${famBars(u.families||{})}
     <div style="margin-top:10px" class="fam">${top.map(([k,v])=>`<span title="${esc(res.labels[k]||k)}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(res.labels[k]||k)}</span><div class="bar"><span class="c"></span><div style="${v>=0?"left:50%":"right:50%"};width:${Math.min(50,Math.abs(v)*25)}%;background:${v>=0?"var(--ai)":"var(--hu)"}"></div></div><b style="font-size:12px;text-align:right">${v>=0?"+":""}${v.toFixed(2)}</b>`).join("")}</div>
     <hr><h4>③ 이유 · 앱이 근거로 작성</h4><ul class="rs">${(u.reasons||[]).map(r=>`<li>${esc(r)}</li>`).join("")||"<li>특별한 근거 없음</li>"}</ul>
     <hr><h4>④ 해설</h4><p class="muted" style="margin:0">LLM 해설은 다음 버전 예정(판정에 영향 없음).</p>
@@ -1091,20 +1114,21 @@ document.addEventListener("click",e=>{const x=e.target.closest(".ex[data-para]")
 /* 요약·흐름 */
 function renderSum(){
   const s=res.summary;const cats=Object.entries(s.categories||{});
-  const flow=res.units.map(u=>`<div title="${u.index+1}번째 구간 · ${VSHORT[u.verdict]} ${u.verdict==="unknown"?"":Math.round(u.prob*100)+"%"}" data-u="${u.index}" style="height:${u.verdict==="unknown"?4:Math.max(4,u.prob*100)}%;background:${u.verdict==="unknown"?"var(--line2)":VBG[u.verdict]}"></div>`).join("");
+  const reviewUnits=new Map((res.review_ranges||[]).map(h=>[h.unit,h]));
+  const flow=res.units.map(u=>`<div title="${u.index+1}번째 구간 · ${VSHORT[u.verdict]} ${u.verdict==="unknown"?"":Math.round((u.review_score??u.prob)*100)+"점"}${reviewUnits.has(u.index)?" · 정밀 검토":""}" data-u="${u.index}" data-para="${reviewUnits.get(u.index)?.paragraphs[0]??u.paragraphs[0]}" style="height:${u.verdict==="unknown"?4:Math.max(4,(u.review_score??u.prob)*100)}%;background:${u.verdict==="unknown"?"var(--line2)":reviewUnits.has(u.index)?"var(--mid)":VBG[u.verdict]}"></div>`).join("");
   const cps=(s.change_points||[]).map(c=>`<span class="cp" style="left:${c/res.units.length*100}%" title="문체가 바뀐 지점"></span>`).join("");
   $("#view").innerHTML=`<div class="sumv">
-    <div class="sec"><h3>구간별 AI 가능성 흐름</h3><div class="flow" id="flow">${flow}${cps}</div>
-      <p class="muted">막대 하나가 판독 구간 하나입니다(글 앞 → 뒤). 검은 세로선은 문체가 갑자기 바뀐 지점입니다. 막대를 누르면 그 구간으로 이동합니다.</p></div>
+    <div class="sec"><h3>구간별 문체 신호 흐름</h3><div class="flow" id="flow">${flow}${cps}</div>
+      <p class="muted">막대 하나가 판독 구간 하나입니다(글 앞 → 뒤). 정밀 검토 범위가 있는 구간은 주황색으로 표시합니다. 검은 세로선은 문체가 갑자기 바뀐 지점입니다. 막대를 누르면 그 구간으로 이동합니다.</p></div>
     <div class="sec"><h3>흔적 범주별 비중</h3>${cats.length?`<div class="stack">${cats.map(([k,c])=>`<div style="width:${c.share*100}%;background:${COL[k]}" title="${esc(c.name)}"></div>`).join("")}</div>
       <div class="lg">${cats.map(([k,c])=>`<span><i style="background:${COL[k]}"></i>${esc(c.name)} ${c.count}건 · ${Math.round(c.share*100)}%</span>`).join("")}</div>`:`<p class="muted">점수에 반영된 흔적이 없습니다.</p>`}</div>
     <div class="sec"><h3>판독 정보</h3><table class="mt">
-      <tr><td>엔진 점수(문서 평균)</td><td>${res.summary.prob==null?"-":Math.round(res.summary.prob*100)+"%"} · 판독 구간의 엔진 평균(정확도 시험은 문체 의심도 사용)</td></tr>
-      <tr><td>보정 프로필</td><td>${esc(res.profile)} ${res.profile_calibrated?"(보정됨)":"(보정 전 임시값)"}</td></tr>
+      <tr><td>엔진 점수(문서 평균)</td><td>${res.summary.prob==null?"-":Math.round(res.summary.prob*100)+"%"} · ${s.score_model?"보정된 문체 지수":"판독 구간의 엔진 평균"} (정확도 시험은 문체 의심도 사용)</td></tr>
+      <tr><td>보정 프로필</td><td>${esc(res.summary.score_model||res.profile)} ${res.summary.score_model?"(제한된 자료 보정)":res.profile_calibrated?"(보정됨)":"(보정 전 임시값)"}</td></tr>
       <tr><td>패턴 사전</td><td>${esc(res.patterns_version)}</td></tr>
       <tr><td>측정 모델</td><td>${res.lm?esc(res.lm):"없음 · 문체·흔적 패턴 신호로 판정"}</td></tr>
       <tr><td>글자 인코딩</td><td>${esc(res.encoding)}${res.stats.invisible_removed?` · 보이지 않는 글자 ${fmt(res.stats.invisible_removed)}개는 분석에서만 제외`:""}</td></tr></table></div></div>`;
-  $("#flow").onclick=e=>{const d=e.target.closest("[data-u]");if(d)gotoUnit(+d.dataset.u)};
+  $("#flow").onclick=e=>{const d=e.target.closest("[data-u]");if(d)gotoUnit(+d.dataset.u,d.dataset.para==null?undefined:+d.dataset.para)};
 }
 
 /* 통계 지표 */
@@ -1112,9 +1136,9 @@ function renderMetric(){
   const units=res.units.filter(u=>u.verdict!=="unknown");const tot=units.reduce((a,u)=>a+u.chars,0)||1;
   const names=[...new Set(units.flatMap(u=>Object.keys(u.features||{}).filter(k=>u.features[k]!=null&&(k in (u.contributions||{})||(res.labels[k]||"").startsWith("[참고]")))))];
   const rows=names.map(n=>{let v=0,c=0;let vt=0;units.forEach(u=>{c+=(u.contributions[n]||0)*u.chars;if(u.features[n]!=null){v+=u.features[n]*u.chars;vt+=u.chars}});return [n,vt?v/vt:0,c/tot]}).sort((a,b)=>Math.abs(b[2])-Math.abs(a[2]));
-  $("#view").innerHTML=`<div class="sumv"><table class="mt"><tr><th>지표</th><th class="num">값</th><th>판정 기여</th><th></th></tr>
+  $("#view").innerHTML=`<div class="sumv"><table class="mt"><tr><th>지표</th><th class="num">값</th><th>기존 신호 기여</th><th></th></tr>
     ${rows.map(([n,v,c])=>`<tr><td>${esc(res.labels[n]||n)}</td><td class="num">${v.toFixed(3)}</td><td class="b"><div class="mbar" style="margin:0"><div style="width:${Math.min(100,Math.abs(c)*40)}%;background:${c>0?"var(--ai)":"var(--hu)"}"></div></div></td><td>${(res.labels[n]||"").startsWith("[참고]")?'<span class="muted">참고 · 판정 미반영</span>':`${c>0?"AI 쪽":"사람 쪽"} ${c>=0?"+":""}${c.toFixed(2)}`}</td></tr>`).join("")}</table>
-    <p class="muted">값은 구간별 수치를 글자 수로 평균한 것입니다. 판정 기여는 사람 소설 기준과 비교한 점수이며, 신호 묶음마다 상한이 있어 한 묶음이 판정을 좌우하지 못합니다.</p></div>`;
+    <p class="muted">값은 구간별 수치를 글자 수로 평균한 것입니다. 기존 신호 기여는 사람 소설 기준과 비교한 점수이며, 신호 묶음마다 상한이 있어 한 묶음이 판정을 좌우하지 못합니다.</p></div>`;
 }
 
 /* 정확도 시험 */
@@ -1135,20 +1159,20 @@ async function pollEval(){
   if(e.state==="error"){$("#evBody").innerHTML=`<p style="color:var(--ai)">시험 중 오류: ${esc(e.error)}</p>`;return}
   if(e.state!=="done")return;
   const r=e.result,pc=x=>x==null?"-":(x*100).toFixed(1)+"%";
-  const cnt=c=>`AI ${c.ai} · 혼합 ${c.mixed} · 사람 ${c.human}${(c.unknown+c.not_korean)?` · 판정 불가 ${c.unknown+c.not_korean}`:""}${c.decode_error?` · 읽기 오류 ${c.decode_error}`:""}`;
+  const cnt=c=>`AI ${c.ai} · 혼합 ${c.mixed} · 사람 ${c.human}${c.uncertain?` · 판단 유보 ${c.uncertain}`:""}${(c.unknown+c.not_korean)?` · 판정 불가 ${c.unknown+c.not_korean}`:""}${c.decode_error?` · 읽기 오류 ${c.decode_error}`:""}`;
   $("#evBody").innerHTML=`<div class="kpi"><div><b>${pc(r.fpr)}</b><span>사람 글 오판율(AI·혼합으로 판정, 낮을수록 좋음)</span></div><div><b>${pc(r.tpr)}</b><span>AI 글 탐지율(AI·혼합으로 판정)</span></div>
     <div><b>${r.auroc==null?"-":r.auroc.toFixed(3)}</b><span>AUROC(문체 의심도 기준, 1.0 완벽·0.5 찍기)</span></div><div><b>${pc(r.tpr_at_1)}</b><span>오판율 1%일 때 탐지율</span></div></div>
     <table class="fl"><tr><th>폴더</th><th>편수</th><th>판정 결과</th></tr>
     <tr><td>사람</td><td>${r.human}</td><td>${cnt(r.counts.human)}</td></tr><tr><td>AI</td><td>${r.ai}</td><td>${cnt(r.counts.ai)}</td></tr>
     ${r.mixed_docs?`<tr><td>혼합</td><td>${r.mixed_docs}</td><td>${cnt(r.counts.mixed)} · 찾아냄 ${pc(r.mixed_found)}</td></tr>`:""}</table>
-    <p class="muted">사람 글 오판율 중 'AI'로까지 판정한 비율: ${pc(r.fpr_ai)} · 판정 불가 ${r.unknown}편 · 읽기 오류 ${r.decode_errors||0}편은 오판율·탐지율 계산에서 제외합니다. 판독 성공 범위: 사람 ${pc(r.coverage?.human)} · AI ${pc(r.coverage?.ai)}. 실제 화면과 같은 판정을 씁니다.${(r.judged_human??r.human)<300?` · 판독된 사람 글이 ${r.judged_human??r.human}편뿐이라 오판율 1% 이하를 말하기에는 부족합니다(오판 0건이어도 300편 이상 필요).`:""}</p>
+    <p class="muted">사람 글 오판율 중 'AI'로까지 판정한 비율: ${pc(r.fpr_ai)} · 판단 유보 ${r.uncertain||0}편(탐지 성공으로 세지 않음) · 판정 불가 ${r.unknown}편 · 읽기 오류 ${r.decode_errors||0}편은 오판율·탐지율 계산에서 제외합니다. 판독 성공 범위: 사람 ${pc(r.coverage?.human)} · AI ${pc(r.coverage?.ai)}. 실제 화면과 같은 판정을 씁니다.${(r.judged_human??r.human)<300?` · 판독된 사람 글이 ${r.judged_human??r.human}편뿐이라 오판율 1% 이하를 말하기에는 부족합니다(오판 0건이어도 300편 이상 필요).`:""}</p>
     <h3 style="font-size:15px">오판·미탐지·판독 불가 및 읽기 오류 ${r.wrong.length}건</h3><table class="fl">${r.wrong.map(w=>`<tr><td>${["사람 글","AI 글","혼합 글"][w.label]}</td><td>${esc(w.verdict_ko)}</td><td>${w.prob==null?"-":Math.round(w.prob*100)}</td><td>${esc(w.name)}${w.error?" · "+esc(w.error):""}</td></tr>`).join("")||"<tr><td>없음</td></tr>"}</table>`;
 
 }
 
 /* 정보·결과 폴더 */
 $("#bAbout").onclick=()=>{$("#aboutVer").textContent="버전 "+ST.version+" · 제작 야문 짱 & Claude";
-  $("#aboutCal").textContent=ST.calibrated?"보정된 기준값을 쓰고 있습니다.":"지금은 데이터로 보정하기 전의 임시 기준값을 씁니다.";
+  $("#aboutCal").textContent=ST.calibrated?"보정된 기준값을 쓰고 있습니다.":"일반 모드는 제한된 소설 자료로 보정한 지수를, 번역 소설 모드는 기존 임시 기준을 씁니다.";
   $("#aboutOut").textContent=ST.settings.out_dir;outStat();$("#mAbout").classList.add("show")};
 $("#bAboutClose").onclick=()=>$("#mAbout").classList.remove("show");
 $("#bChooseOut").onclick=async()=>{ST.settings=await post("/api/choose-out");$("#aboutOut").textContent=ST.settings.out_dir;outStat()};

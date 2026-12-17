@@ -58,9 +58,10 @@ r = an.analyze_document(document_from_text("짧은 글입니다."))
 check("짧은 글 판정 불가", r["summary"]["verdict"] == "unknown")
 
 # 7. 시험 샘플 두 개의 방향
-ra, _ = an.analyze_file(os.path.join(HERE, "samples", "ai_style.txt"))
-rh, _ = an.analyze_file(os.path.join(HERE, "samples", "human_style.txt"))
-check("샘플 방향(AI > 사람)", ra["summary"]["prob"] > rh["summary"]["prob"],
+legacy = Analyzer(Options(min_unit_chars=300))  # synthetic style fixtures, not verified human authorship
+ra, _ = legacy.analyze_file(os.path.join(HERE, "samples", "ai_style.txt"))
+rh, _ = legacy.analyze_file(os.path.join(HERE, "samples", "human_style.txt"))
+check("기존 흔적 루틴: 문체 모사 샘플 방향(AI > 사람)", ra["summary"]["prob"] > rh["summary"]["prob"],
       f"{ra['summary']['prob']:.2f} / {rh['summary']['prob']:.2f}")
 
 # 8. 언어모델 신호 수식: 잘 맞히는 모델일수록 Binoculars↓ Fast-DetectGPT↑

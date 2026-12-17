@@ -81,9 +81,30 @@ def main():
                 page.locator("#files .fi").filter(has_text="일본어.txt").click()
                 page.locator("#encSelect").select_option("shift-jis")
                 page.wait_for_function("ST.jobs.find(j=>j.name==='일본어.txt').encoding_override==='shift-jis'")
+                # New exact-span rendering and filter. The style mimic is an
+                # old synthetic fixture, NOT a human-authorship ground truth.
+                page.locator("#inFile").set_input_files({"name":"정밀 범위 시험.txt","mimeType":"text/plain","buffer":("🚪 "+(Path(__file__).resolve().parents[1]/"tests/samples/human_style.txt").read_text(encoding="utf-8")).encode("utf-8")})
+                page.wait_for_function("ST.jobs.length===3")
+                page.locator("#files .fi").filter(has_text="정밀 범위 시험.txt").click()
+                page.locator("#bRun").click()
+                page.wait_for_function("ST.jobs.some(j=>j.name==='정밀 범위 시험.txt' && j.state==='done')",timeout=60000)
+                page.wait_for_function("!ST.running",timeout=60000)
+                page.evaluate("openResult(ST.jobs.find(j=>j.name==='정밀 범위 시험.txt').id)")
+                page.wait_for_selector("#paras .fineReview",timeout=30000)
+                assert page.evaluate("""() => {
+                  const hs=res.review_ranges;return hs.length>0 && hs.every(h=>h.paragraphs.every(i=>!res.paragraphs[i].excluded)) &&
+                  [...document.querySelectorAll('#paras .fineReview')].every(el=>el.textContent.length>0)
+                }""")
+                page.locator("#onlySus").check()
+                assert page.locator("#paras .fineReview").count()>0
+                assert page.evaluate("""() => [...document.querySelectorAll('#paras .para')].every(el => isSus(res,res.paragraphs[+el.id.slice(1)],res.units[+el.dataset.u]))""")
+                page.locator("#noCol").check()
+                assert page.locator("#paras .fineReview").count()>0
+                page.locator('#tabs button[data-t="sum"]').click()
+                assert "정밀 검토" in page.locator("#view").inner_text()
                 assert not errors,errors
                 browser.close()
-                print("PASS: error recovery, Korean/astral text and highlights, metrics, per-file encoding, browser JS")
+                print("PASS: error recovery, Korean/astral text and highlights, metrics, per-file encoding, exact review spans, filter, browser JS")
         finally:
             proc.terminate()
             proc.wait(timeout=15)

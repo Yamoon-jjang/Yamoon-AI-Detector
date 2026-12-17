@@ -12,7 +12,7 @@ import os
 COLORS = {"chatbot": "#d6334f", "novel_cliche": "#8b5cf6", "translationese": "#ef6c3a",
           "ai_idiom": "#e0a100", "connective": "#14a3a0", "structure": "#2f86b4",
           "format": "#6b7280", "hedge": "#3c8a4a", "human": "#1f9d55"}
-VERDICT_COLOR = {"ai": "#d63838", "mixed": "#e08a00", "human": "#1f9d55", "unknown": "#888", "not_korean": "#888"}
+VERDICT_COLOR = {"ai": "#d63838", "mixed": "#e08a00", "uncertain": "#e08a00", "human": "#1f9d55", "unknown": "#888", "not_korean": "#888"}
 
 
 def _e(s) -> str:
@@ -36,6 +36,10 @@ def _doc_view(res: dict, original: str) -> str:
     import bisect
     starts = [m[0] for m in marks]
     unit_of_para = {p: u for u in res["units"] for p in u["paragraphs"]}
+    review_by_para = {}
+    for h in res.get("review_ranges", []):
+        for pi in h["paragraphs"]:
+            review_by_para.setdefault(pi, []).append(h)
     out = []
     for p in res["paragraphs"]:
         a, b = p["start"], p["end"]
@@ -44,18 +48,30 @@ def _doc_view(res: dict, original: str) -> str:
             continue
         u = unit_of_para.get(p["index"])
         prob = u["prob"] if u and u["verdict"] != "unknown" else 0.0
+        hs = review_by_para.get(p["index"], [])
+        def rt(x, y):
+            pieces, pos = [], x
+            for h in hs:
+                lo, hi = max(pos,h["start"]), min(y,h["end"])
+                if hi <= lo:
+                    continue
+                pieces.append(_e(original[pos:lo]))
+                pieces.append(f'<span class="fine-review" title="문법·문체 정밀 검토 범위">{_e(original[lo:hi])}</span>')
+                pos = hi
+            return "".join(pieces)+_e(original[pos:y])
         pieces, pos = [], a
         for (s, e, cat, name) in marks[bisect.bisect_left(starts, a):bisect.bisect_right(starts, b)]:
             if e > b or s < pos:
                 continue
-            pieces.append(_e(original[pos:s]))
+            pieces.append(rt(pos,s))
             cls = "hm" if cat == "human" else "mk"
-            pieces.append(f'<span class="{cls}" style="--c:{COLORS.get(cat, "#999")}" title="{_e(name)}">{_e(original[s:e])}</span>')
+            pieces.append(f'<span class="{cls}" style="--c:{COLORS.get(cat, "#999")}" title="{_e(name)}">{rt(s,e)}</span>')
             pos = e
-        pieces.append(_e(original[pos:b]))
+        pieces.append(rt(pos,b))
         badge = f'<span class="pb" style="background:{VERDICT_COLOR[u["verdict"]] if u else "#999"}">{str(round(prob * 100)) + "%" if u["verdict"] != "unknown" else "-"}</span>' if u and p["index"] == u["paragraphs"][0] else '<span class="pb ghost"></span>'
-        sus = " sus" if u and u["verdict"] in ("ai", "mixed") else ""
-        out.append(f'<div class="para{sus}" id="p{p["index"]}">{badge}<div class="pt" style="background:{_bg(prob)}">{"".join(pieces)}</div></div>')
+        sus = " sus" if hs or (u and u["verdict"] in ("ai", "mixed")) else ""
+        bg = _bg(prob) if not res["summary"].get("score_model") or (u and u["verdict"] in ("ai","mixed")) else "transparent"
+        out.append(f'<div class="para{sus}" id="p{p["index"]}">{badge}<div class="pt" style="background:{bg}">{"".join(pieces)}</div></div>')
     return "\n".join(out)
 
 
@@ -95,7 +111,7 @@ def _metrics(res: dict) -> str:
         col = "#d63838" if contrib > 0 else "#1f9d55"
         rows.append(f'<tr><td>{_e(labels.get(n, n))}</td><td class="num">{v:.3f}</td>'
                     f'<td><div class="bar"><div style="width:{w}%;background:{col}"></div></div></td><td>{side} {contrib:+.2f}</td></tr>')
-    return "<table class='mt'><tr><th>지표</th><th>값</th><th>판정 기여</th><th></th></tr>" + "".join(rows) + "</table>"
+    return "<table class='mt'><tr><th>지표</th><th>값</th><th>기존 신호 기여</th><th></th></tr>" + "".join(rows) + "</table>"
 
 
 def render(res: dict, original: str) -> str:
@@ -123,7 +139,15 @@ def render(res: dict, original: str) -> str:
         f'<div class="sr"><span>{_e(res["labels"].get(k, k))}</span><div class="bar"><div style="width:{min(100, abs(x) * 40):.0f}%;background:{"#d63838" if x > 0 else "#1f9d55"}"></div></div><b>{x:+.2f}</b></div>'
         for k, x in sorted(s["signal_contributions"].items(), key=lambda kv: -abs(kv[1]))[:8])
     calib = "" if res["profile_calibrated"] else '<div class="warn">아직 데이터로 보정하지 않은 임시 기준값으로 계산했습니다. 수치는 방향을 보는 참고용입니다.</div>'
-    lmnote = f'측정 모델: {_e(res["lm"])}' if res["lm"] else "측정 모델: 없음(문체·패턴 신호만 사용)"
+    if s.get("score_model"):
+        th = s["score_thresholds"]
+        calib = (f'<div class="warn">제한된 한국어 소설 자료에서 보정한 문체 지수입니다. '
+                 f'낮음 {th["low"]*100:.1f}점 미만 · 높음 {th["high"]*100:.1f}점 이상 · 그 사이는 판단 유보. '
+                 f'정밀 검토 범위 {len(res.get("review_ranges", []))}개, 의심 구간 비중 {(s.get("share_suspect") or 0)*100:.1f}%. '
+                 '노란색 밑줄 배경은 부분 검토 범위이며 기존 흔적은 별도입니다.</div>')
+        if s.get("evidence_override"):
+            calib += '<div class="note">기존 독립 흔적 근거도 문서 판정에 고려했습니다.</div>'
+    lmnote = f'측정 모델: {_e(res["lm"])}' if res["lm"] else "측정 모델: 로컬 문체·문법·패턴 신호(외부 LLM 없음)"
     cps = ", ".join(f"{c + 1}번째 단위" for c in s["change_points"]) or "없음"
     deg = prob * 360
     return f"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>판독 보고서 - {_e(res['file'])}</title>
@@ -154,7 +178,7 @@ h1{{font-size:22px;margin:0 0 8px;color:{col}}} h1 small{{color:#666;font-size:1
 .pn{{color:#999;font-size:12px;margin-right:6px}} .more{{font-size:12px;color:#3b5bdb}}
 .para{{display:flex;gap:10px;margin:6px 0}} .pb{{flex:none;width:44px;height:22px;border-radius:6px;color:#fff;font-size:12px;text-align:center;line-height:22px}}
 .pb.ghost{{background:none}} .pt{{line-height:1.9;padding:2px 6px;border-radius:4px;white-space:pre-wrap}}
-.mk{{border-bottom:2px solid var(--c)}} .hm{{border-bottom:2px dotted var(--c)}}
+.fine-review{{background:#fff1c7;box-shadow:inset 0 -1px #dc9912}} .mk{{border-bottom:2px solid var(--c)}} .hm{{border-bottom:2px dotted var(--c)}}
 #sonly:checked~.p2 .para:not(.sus){{display:none}}
 .mt{{width:100%;border-collapse:collapse;font-size:14px}} .mt td,.mt th{{border-bottom:1px solid #eee;padding:6px;text-align:left}} .num{{text-align:right}}
 .mt .bar{{width:180px}}

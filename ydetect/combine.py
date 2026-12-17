@@ -23,7 +23,7 @@ LABELS.update({
     "D_logrank": "평균 로그 순위", "D_entropy": "예측 엔트로피", "D_gltr_top10": "상위 10등 토큰 비율",
     "D_ppl_sent_cv": "문장별 예측도 변동(버스티니스)", "E_ngram_cv": "사람 소설 통계 대비 변동",
 })
-VERDICT_KO = {"ai": "AI 작성 가능성 높음", "mixed": "혼합(일부 AI 가능성)",
+VERDICT_KO = {"uncertain": "판단 유보(문체 신호 경계)", "ai": "AI 작성 가능성 높음", "mixed": "혼합(일부 AI 가능성)",
               "human": "사람 작성 가능성 높음", "unknown": "판정 불가(글이 짧음)",
               "not_korean": "판정 불가(한국어 전용)"}
 

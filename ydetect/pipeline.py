@@ -16,7 +16,6 @@ from .combine import (LABELS, Profile, VERDICT_KO, aggregate, change_points, rea
                       score_unit, sigmoid, verdict)
 from .reader import Document, read_document
 from .segment import segment, prepare_spans
-from .signals import lm as lm_sig
 from .signals import ngram as ngram_sig
 from .signals import stylometry
 from .signals.patterns import PatternDictionary, pattern_info, scan
@@ -80,6 +79,9 @@ class Analyzer:
         self.pdict = PatternDictionary()
         self.lm = lm_provider
         self.ngram = None
+        self.fiction_review = (os.path.abspath(self.opts.profile_path) == os.path.abspath(Options().profile_path)
+                               and not self.opts.min_unit_chars and lm_provider is None
+                               and not self.opts.ngram_path and set(self.opts.signals) == set(Options().signals))
         p = self.opts.ngram_path or ngram_sig.default_model_path(os.path.join(ROOT, "profiles"))
         if "E" in self.opts.signals and os.path.exists(p):
             self.ngram = ngram_sig.CharTrigramLM.load(p)
@@ -105,6 +107,7 @@ class Analyzer:
                 f.update(c)
         rep(c_end + 0.03, "pattern", len(seg.units), len(seg.units))
         if use_lm:
+            from .signals import lm as lm_sig
             n = max(1, len(seg.units))
             for k, (f, u) in enumerate(zip(feats, seg.units), 1):
                 bounds = [(s.start - u.start, s.end - u.start) for s in u.sentences]
@@ -156,7 +159,7 @@ class Analyzer:
         excluded = {"translationese"} if self.opts.translation_mode else set()
         for k, (u, f) in enumerate(zip(seg.units, feats)):
             if k % 100 == 0:
-                rep(0.88 + 0.1 * k / n_units, "verdict", len(seg.units), len(seg.units))
+                rep(0.88 + 0.009 * k / n_units, "verdict", len(seg.units), len(seg.units))
             us = score_unit(f, self.profile, neutral)
             scores.append(us)
             v = verdict(us.prob, u.chars, self.profile, sens, us)
@@ -202,12 +205,20 @@ class Analyzer:
                      and pattern_info(self.pdict, h.pid).category not in excluded | {"human"}]
             u["reasons"] = reasons(us, u["features"], self.profile, names, delta) if u["verdict"] != "unknown" else ["판독 가능한 한국어 구간의 길이·조건을 충족하지 못했습니다."]
 
+        review_ranges = []
         has_direct = bool(pres and pres.direct_evidence) and lang_ok
         doc_sum = aggregate(units_out, self.profile, sens, has_direct)
         if alt_units and lang_ok:
             alt = aggregate(alt_units, self.profile, sens, has_direct)
+            if self.fiction_review and self.ngram is None:
+                from .fiction_review import review
+                review(doc, seg, units_out, alt, self.profile, sens, rep, legacy_units=alt_units, local=False)
+                doc_sum["alt_score_model"] = alt.get("score_model")
             doc_sum["alt_rate"] = alt.get("ai_rate")          # 번역 문체까지 포함해 본 의심도
             doc_sum["alt_verdict"] = alt.get("verdict")
+        elif lang_ok and self.fiction_review and self.ngram is None:
+            from .fiction_review import review
+            review_ranges = review(doc, seg, units_out, doc_sum, self.profile, sens, rep)
         if not lang_ok:
             doc_sum = {"prob": None, "verdict": "not_korean", "share_ai": 0.0, "share_mixed": 0.0, "coverage": 0.0, "share_unknown": 1.0}
         rep(0.985, "verdict", len(seg.units), len(seg.units))
@@ -283,7 +294,13 @@ class Analyzer:
         # 문장 단위 집계(화면 요약용): 의심 문장 = 판정이 AI·혼합인 구간 안에서 참고 점수가 높은 문장
         sus_units = {p for u in units_out if u["verdict"] in ("ai", "mixed") for p in u["paragraphs"]}
         n_sent = sum(1 for s in sent_out if s["prob"] is not None)
-        n_sus = sum(1 for s in sent_out if s["para"] in sus_units and s["prob"] is not None and s["prob"] >= 0.6)
+        review_by_para = {}
+        for h in review_ranges:
+            for pi in h["paragraphs"]:
+                review_by_para.setdefault(pi, []).append(h)
+        n_sus = sum(1 for s in sent_out if s["prob"] is not None and
+                    ((s["para"] in sus_units and s["prob"] >= 0.6) or
+                     any(h["start"] < s["end"] and h["end"] > s["start"] for h in review_by_para.get(s["para"], ()))))
         body_chars = sum(len(re.sub(r"\s", "", p.text)) for p in seg.paragraphs if not p.excluded)
         excluded_chars = sum(len(re.sub(r"\s", "", p.text)) for p in seg.paragraphs if p.excluded)
         return {
@@ -325,6 +342,7 @@ class Analyzer:
                             "end": doc.to_original(p.end), "chapter": p.chapter,
                             **({"excluded": True} if p.excluded else {})} for p in seg.paragraphs],
             "units": units_out,
+            "review_ranges": review_ranges,
             "sentences": sent_out,
             "traces": traces,
             "marks": [{"start": doc.to_original(h.start), "end": doc.to_original(h.end),

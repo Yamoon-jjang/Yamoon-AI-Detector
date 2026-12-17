@@ -22,7 +22,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__
-from .pipeline import Analyzer, Options
 from .reader import ENCODINGS, DecodeError
 from .report import render, write_json, write_atomic
 
@@ -95,7 +94,7 @@ def paste_name(text: str) -> str:
 
 CSV_COLS = ("파일", "판정", "AI 문체 의심도", "AI 의심 구간 비중(%)", "흔적 근거(%)", "문체만(%)", "판정 불가(%)",
             "번역문 그대로 의심도", "글자 수", "회차", "문장", "의심 문장", "흔적 표현", "1000자당 흔적", "사람 신호",
-            "챗봇 잔재", "민감도", "번역 소설", "판독 시간(초)", "판독 시각")
+            "챗봇 잔재", "민감도", "번역 소설", "판독 시간(초)", "판독 시각", "정밀 검토 구간 비중(%)", "판독 모델")
 
 
 def csv_row(j: dict) -> list:
@@ -109,7 +108,7 @@ def csv_row(j: dict) -> list:
             st.get("suspicious_sentences"), st.get("trace_hits"), st.get("trace_per_k"), st.get("human_signals"),
             "있음" if s.get("direct_evidence") else "", {"strict": "엄격", "normal": "보통", "lenient": "관대"}.get(
                 o.get("sensitivity"), ""), "켬" if o.get("translation") else "끔", st.get("seconds"),
-            time.strftime("%Y-%m-%d %H:%M", time.localtime(j.get("finished") or time.time()))]
+            time.strftime("%Y-%m-%d %H:%M", time.localtime(j.get("finished") or time.time())), pct(s.get("share_review")), s.get("score_model", "legacy")]
 
 
 def safe_name(name: str) -> str:
@@ -134,6 +133,7 @@ class State:
         self.stop_flag = threading.Event()
         self.last_ping = time.time()
         self.engine_ready = False
+        self.analyzer_lock = threading.Lock()
         self.analyzers: dict[str, Analyzer] = {}
         self.eval_state: dict = {"state": "idle"}
 
@@ -165,9 +165,11 @@ class State:
 
     def analyzer(self, sens: str, trans: bool) -> Analyzer:
         key = f"{sens}|{trans}"
-        if key not in self.analyzers:
-            self.analyzers[key] = Analyzer(Options(sensitivity=sens, translation_mode=trans))
-        return self.analyzers[key]
+        with self.analyzer_lock:
+            if key not in self.analyzers:
+                from .pipeline import Analyzer, Options
+                self.analyzers[key] = Analyzer(Options(sensitivity=sens, translation_mode=trans))
+            return self.analyzers[key]
 
 
 S = State()
@@ -178,6 +180,8 @@ def warm_up():
         from .nlp import warm_up as w
         w()
         S.analyzer("normal", False)
+        from .fiction_review import load_model
+        load_model()
     except Exception:
         log_error(traceback.format_exc())
     S.engine_ready = True
@@ -275,7 +279,7 @@ def run_eval(files: list[tuple[str, int]], sens: str, trans: bool):
                          "verdict": sm["verdict"], "verdict_ko": sm["verdict_ko"]})
         flagged = lambda r: r["verdict"] in ("ai", "mixed")
         by = {k: [r for r in rows if r["label"] == k] for k in (0, 1, 2)}
-        count = lambda rs: {v: sum(1 for r in rs if r["verdict"] == v) for v in ("ai", "mixed", "human", "unknown", "not_korean", "decode_error")}
+        count = lambda rs: {v: sum(1 for r in rs if r["verdict"] == v) for v in ("ai", "mixed", "human", "uncertain", "unknown", "not_korean", "decode_error")}
         judged0 = [r for r in by[0] if r["verdict"] not in ("unknown", "not_korean", "decode_error")]
         judged1 = [r for r in by[1] if r["verdict"] not in ("unknown", "not_korean", "decode_error")]
         judged2 = [r for r in by[2] if r["verdict"] not in ("unknown", "not_korean", "decode_error")]
@@ -290,13 +294,14 @@ def run_eval(files: list[tuple[str, int]], sens: str, trans: bool):
             "fpr_ai": sum(1 for r in judged0 if r["verdict"] == "ai") / len(judged0) if judged0 else None,
             "tpr": sum(map(flagged, judged1)) / len(judged1) if judged1 else None,
             "mixed_found": sum(map(flagged, judged2)) / len(judged2) if judged2 else None,
+            "uncertain": sum(1 for r in rows if r["verdict"] == "uncertain"),
             "unknown": sum(1 for r in rows if r["verdict"] in ("unknown", "not_korean")),
             "decode_errors": sum(1 for r in rows if r["verdict"] == "decode_error"),
             "judged_human": len(judged0),
             "coverage": {name: len(js) / len(by[k]) if by[k] else None
                          for k, name, js in ((0, "human", judged0), (1, "ai", judged1), (2, "mixed", judged2))},
             "auroc": None if au != au else au, "tpr_at_1": None if t1 != t1 else t1,
-            "wrong": [r for r in rows if (r["label"] == 0 and flagged(r)) or r["verdict"] in ("unknown", "not_korean", "decode_error") or
+            "wrong": [r for r in rows if (r["label"] == 0 and flagged(r)) or r["verdict"] in ("uncertain", "unknown", "not_korean", "decode_error") or
                       (r["label"] in (1, 2) and not flagged(r))],
             "rows": rows})
     except Exception:
@@ -392,8 +397,7 @@ class Handler(BaseHTTPRequestHandler):
                                    "running": bool(S.worker and S.worker.is_alive()),
                                    "jobs": [job_public(S.jobs[i]) for i in S.order if i in S.jobs],
                                    "eval": {k: v for k, v in S.eval_state.items() if k != "result"},
-                                   "calibrated": bool(S.analyzer("normal", False).profile.data.get("calibrated"))
-                                   if S.engine_ready else False})
+                                   "calibrated": False})
             m = re.match(r"^/api/result/([\w-]+)$", p)
             if m:
                 j = S.jobs.get(m.group(1))
@@ -725,7 +729,6 @@ def main(open_window: bool = True, port: int = 0):
     os.makedirs(UPLOAD, exist_ok=True)
     httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     url = f"http://127.0.0.1:{httpd.server_address[1]}/"
-    threading.Thread(target=warm_up, daemon=True).start()
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     proc = None
     if open_window:
@@ -742,6 +745,7 @@ def main(open_window: bool = True, port: int = 0):
             webbrowser.open(url)
     else:
         print(url, flush=True)
+    threading.Thread(target=warm_up, daemon=True).start()
     # 창이 닫히면(앱 창 프로세스 종료 또는 신호 끊김) 서버도 끝낸다
     S.last_ping = time.time()
     while True:
