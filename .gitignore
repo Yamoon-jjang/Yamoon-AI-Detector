@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+*.판독.html
+*.판독.json
+판독목록_*.csv
+판독결과/
+창설정_*/
+YamoonAIDetector.ini
+오류기록.txt
+*.o
+*.exe
+*.zip

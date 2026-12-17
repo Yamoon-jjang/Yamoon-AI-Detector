@@ -1,0 +1,6 @@
+kiwipiepy>=0.20
+numpy
+charset-normalizer
+# 언어모델 신호(A·B·D)용 — GPU PC에서만
+# torch
+# transformers
