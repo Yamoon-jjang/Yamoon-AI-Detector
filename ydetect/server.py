@@ -48,6 +48,7 @@ def log_error(text: str):
 
 
 MIN_PASTE_CHARS = 500
+WINDOW_TIMEOUT = 180      # 초
 
 
 REPORT_SUFFIX = (".판독.html", ".판독.json")
@@ -63,6 +64,35 @@ def report_files(out: str) -> list:
     return [os.path.join(out, n) for n in names
             if (n.endswith(REPORT_SUFFIX) or (n.startswith(CSV_PREFIX) and n.endswith(".csv")))
             and os.path.isfile(os.path.join(out, n))]
+
+
+def report_stem(out: str, name: str, sha1: str) -> str:
+    """보고서 이름(확장자 앞부분). 내용이 다른 글의 보고서가 이미 있으면 '이름 (2)'처럼 피해서 덮어쓰지 않는다.
+    같은 글을 다시 판독하면 같은 이름을 쓴다(보고서 JSON 앞부분의 sha1로 구별)."""
+    base = stem = os.path.splitext(name)[0]
+    k = 2
+    while True:
+        js, ht = (os.path.join(out, stem + x) for x in (".판독.json", ".판독.html"))
+        if not os.path.exists(js) and not os.path.exists(ht):
+            return stem
+        try:
+            with open(js, encoding="utf-8") as f:
+                if f'"sha1":"{sha1}"' in f.read(4096):
+                    return stem
+        except (OSError, UnicodeDecodeError):
+            pass
+        stem = f"{base} ({k})"
+        k += 1
+
+
+def save_report(j: dict, res: dict, original: str, out: str):
+    """HTML·JSON 보고서를 저장하고 HTML 경로를 돌려준다."""
+    os.makedirs(out, exist_ok=True)
+    stem = report_stem(out, j["name"], res["sha1"])
+    write_json(res, os.path.join(out, stem + ".판독.json"))
+    path = os.path.join(out, stem + ".판독.html")
+    write_atomic(path, render(res, original))
+    return path
 
 
 def unique_name(name: str) -> str:
@@ -125,7 +155,7 @@ def safe_name(name: str) -> str:
 
 class State:
     def __init__(self):
-        self.cfg = configparser.ConfigParser()
+        self.cfg = configparser.ConfigParser(interpolation=None)   # 폴더 이름의 %를 그대로 저장
         self.cfg.read(INI, encoding="utf-8")
         if "설정" not in self.cfg:
             self.cfg["설정"] = {}
@@ -193,7 +223,7 @@ def warm_up():
 
 def job_public(j: dict) -> dict:
     keys = ("id", "name", "state", "progress", "stage", "cur", "total", "chars", "prob", "verdict",
-            "verdict_ko", "direct", "seconds", "opt", "error", "size", "snip", "started", "finished", "source", "encoding", "encoding_override")
+            "verdict_ko", "direct", "seconds", "opt", "error", "size", "snip", "started", "finished", "source", "encoding", "encoding_override", "save_error")
     return {k: j.get(k) for k in keys}
 
 
@@ -228,15 +258,15 @@ def run_queue():
                 if snip:
                     j["snip"] = snip
             res, doc = an.analyze_file(j["path"], progress=prog, encoding=j.get("encoding_override", "auto"))
-            out = st["out_dir"]
-            os.makedirs(out, exist_ok=True)
-            stem = os.path.splitext(j["name"])[0]
-            write_json(res, os.path.join(out, stem + ".판독.json"))
-            rp = os.path.join(out, stem + ".판독.html")
-            write_atomic(rp, render(res, doc.original))
+            rp = save_error = None
+            try:
+                rp = save_report(j, res, doc.original, st["out_dir"])
+            except OSError as e:         # 저장만 실패한 것이므로 판독 결과는 화면에 그대로 보여 준다
+                log_error(f"[{j.get('name')}] 보고서 저장 실패\n{traceback.format_exc()}")
+                save_error = f"보고서를 저장하지 못했습니다({e.strerror or e}). 결과 폴더를 확인하거나 바꾼 뒤 [보고서 열기]를 누르면 다시 저장합니다."
             res.pop("sentences", None)       # 화면에서 쓰지 않는 문장별 점수는 메모리에서 내린다
             s = res["summary"]
-            j.update(state="done", progress=1.0, result=res, original=doc.original, report=rp,
+            j.update(state="done", progress=1.0, result=res, original=doc.original, report=rp, save_error=save_error,
                      encoding=doc.encoding, chars=res["stats"]["chars"], prob=s.get("ai_rate"), verdict=s["verdict"],
                      verdict_ko=s["verdict_ko"], direct=s["direct_evidence"],
                      seconds=res["stats"]["seconds"],
@@ -276,6 +306,11 @@ def run_eval(files: list[tuple[str, int]], sens: str, trans: bool):
             except DecodeError as e:
                 rows.append({"name": os.path.basename(path).split("__")[-1], "label": lab, "prob": None,
                              "verdict": "decode_error", "verdict_ko": "읽기 오류", "error": str(e)})
+                continue
+            except Exception as e:       # 파일 하나의 문제로 시험 전체가 멈추지 않게 한다
+                log_error(f"[정확도 시험: {os.path.basename(path)}]\n{traceback.format_exc()}")
+                rows.append({"name": os.path.basename(path).split("__")[-1], "label": lab, "prob": None,
+                             "verdict": "decode_error", "verdict_ko": "읽기 오류", "error": f"{type(e).__name__}: {e}"})
                 continue
             sm = res["summary"]
             rate = sm.get("ai_rate")
@@ -499,7 +534,7 @@ class Handler(BaseHTTPRequestHandler):
                     if enc != j.get("encoding_override", "auto"):
                         for k in ("result", "original", "report", "chars", "prob", "verdict", "verdict_ko",
                                   "direct", "seconds", "opt", "finished", "started", "encoding", "error",
-                                  "stage", "cur", "total", "snip"):
+                                  "stage", "cur", "total", "snip", "save_error"):
                             j.pop(k, None)
                         j.update(encoding_override=enc, state="waiting", progress=0.0)
                 return self._json({"ok": True})
@@ -560,11 +595,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True})
             if p == "/api/open-report":
                 j = S.jobs.get(json.loads(self._body() or b"{}").get("id"))
-                if j and j.get("report"):
-                    if not os.path.exists(j["report"]) and j.get("result"):
-                        # 결과 내역을 비운 뒤라면 메모리의 결과로 보고서를 다시 만든다
-                        os.makedirs(os.path.dirname(j["report"]), exist_ok=True)
-                        write_atomic(j["report"], render(j["result"], j["original"]))
+                if j and j.get("result"):
+                    if not j.get("report") or not os.path.exists(j["report"]):
+                        # 저장에 실패했거나 결과 내역을 비운 뒤라면 메모리의 결과로 보고서를 다시 만든다
+                        try:
+                            j["report"] = save_report(j, j["result"], j["original"], S.settings()["out_dir"])
+                            j["save_error"] = None
+                        except OSError as e:
+                            log_error(traceback.format_exc())
+                            return self._json({"error": f"보고서를 저장하지 못했습니다({e.strerror or e}). 정보 창에서 결과 폴더를 바꿔 주세요."}, 500)
                     open_in_os(j["report"])
                 return self._json({"ok": True})
             if p == "/api/export-csv":
@@ -638,6 +677,8 @@ class Handler(BaseHTTPRequestHandler):
                                  daemon=True).start()
                 return self._json({"ok": True})
             if p == "/api/eval-reset":
+                if S.eval_state.get("state") == "running":      # 시험 중인 파일을 지우지 않는다
+                    return self._json({"running": True})
                 shutil.rmtree(os.path.join(UPLOAD, "_eval"), ignore_errors=True)
                 S.eval_state = {"state": "idle"}
                 return self._json({"ok": True})
@@ -767,17 +808,20 @@ def main(open_window: bool = True, port: int = 0):
     started = time.monotonic()
     while True:
         time.sleep(2)
-        if proc is not None and time.time() - S.last_ping > 8:
-            if proc.poll() is not None:
+        gap = time.time() - S.last_ping
+        if open_window and gap > 8 and sys.platform.startswith("win"):
+            # Windows에서는 신호가 아니라 '창이 실제로 있는지'로 정한다. 최소화하거나 다른 창에 가려지면
+            # 브라우저가 신호를 1분에 한 번으로 늦추므로, 창이 있는 동안에는 절대 끝내지 않는다.
+            # 창이 없으면(닫힘) 브라우저의 뒤쪽 프로세스가 남아 있어도 바로 끝낸다.
+            from .instance import find_window
+            if time.monotonic() - started <= 15 or find_window():
+                continue
+            if proc is not None:
                 break
-            # Chromium can leave its background process alive after the app window
-            # closes. Release the GUI mutex promptly, but never close a minimized
-            # window just because its periodic requests are throttled.
-            if sys.platform.startswith("win") and time.monotonic() - started > 15:
-                from .instance import find_window
-                if not find_window():
-                    break
-        if open_window and time.time() - S.last_ping > 45:
+        elif proc is not None and gap > 8 and proc.poll() is not None:
+            break
+        # 창을 확인할 수 없을 때만 쓰는 마지막 기준. 숨은 창의 신호 간격(60초)보다 충분히 길어야 한다.
+        if open_window and gap > WINDOW_TIMEOUT:
             break
         if not open_window and os.environ.get("YDETECT_SERVER_FOREVER") != "1" and time.time() - S.last_ping > 600:
             break
