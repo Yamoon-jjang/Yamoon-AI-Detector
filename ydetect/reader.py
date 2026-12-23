@@ -63,8 +63,13 @@ class DecodeError(ValueError):
     """파일을 신뢰할 수 있게 읽지 못한 경우. 판독 불가(외국어)와 구별한다."""
 
 
+def _few_controls(text: str) -> bool:
+    """확실한 한국어 본문에 섞인 극소수의 제어문자(옛 문서 끝의 0x1A 등). 원본에는 그대로 두고 분석에서만 뺀다."""
+    return len(_BAD_CONTROLS.findall(text)) <= max(3, len(text) // 2000) and _strong_korean(text)
+
+
 def _checked(text: str, enc: str) -> str:
-    if _BAD_CONTROLS.search(text):
+    if _BAD_CONTROLS.search(text) and not _few_controls(text):
         raise DecodeError(f"인코딩({enc})으로 읽었지만 비정상 제어문자가 있습니다. 다른 인코딩을 지정해 다시 판독하세요.")
     return text
 
@@ -144,6 +149,13 @@ def _decode(raw: bytes, encoding: str = "auto") -> tuple[str, str]:
             except UnicodeError as e:
                 raise DecodeError(f"{enc} BOM이 있지만 파일이 손상되었거나 불완전합니다.") from e
 
+    if b"\x00" in raw and raw.count(b"\x00") <= 3:
+        # 한국어 평문 끝 등에 NUL 몇 개만 붙은 파일. UTF-16/32라면 NUL이 훨씬 많다.
+        for enc in ("utf-8", "cp949"):
+            try:
+                return _checked(_decode_codec(raw, enc), enc), enc
+            except (UnicodeError, DecodeError):
+                pass
     if b"\x00" in raw:
         # NUL이 있는 평문은 정상 UTF-8/CP949로 받아들이지 않는다.
         # 바이트 정렬 상태가 강하게 뒷받침하는 후보만 선택한다. 짧거나 모호하면 수동 지정.
@@ -290,6 +302,9 @@ def _read_epub(path: str) -> str:
     return "\n\n".join(p for p in parts if p)
 
 
+_CONTROL_CODES = [o for o in range(0xa0) if _BAD_CONTROLS.match(chr(o))]
+
+
 def _build_table() -> dict:
     t = {ord(k): v for k, v in CONFUSABLE.items() if len(v) == 1}
     for o in range(ord("！"), ord("～") + 1):          # 전각 영숫자·기호 → 반각 (한글·한자는 그대로)
@@ -298,6 +313,8 @@ def _build_table() -> dict:
             t[o] = n
     for ch in INVISIBLE:
         t[ord(ch)] = None
+    for o in _CONTROL_CODES:
+        t[o] = None
     t[ord("\r")] = "\n"                             # 단독 CR은 줄바꿈
     t[ord("\u2028")] = "\n"
     for ch in "\v\f\x85":
@@ -307,7 +324,8 @@ def _build_table() -> dict:
 
 
 _TABLE = _build_table()
-_REMOVE_RE = re.compile(r"\r(?=\n)|[" + "".join(INVISIBLE) + "]")
+_REMOVE_RE = re.compile(r"\r(?=\n)|[" + "".join(INVISIBLE)
+                        + "".join(map(re.escape, map(chr, _CONTROL_CODES))) + "]")
 _JAMO_RE = re.compile(r"[\u1100-\u1112][\u1161-\u1175][\u11a8-\u11c2]?|[\uac00-\ud7a3][\u11a8-\u11c2]")
 
 
@@ -345,6 +363,8 @@ def read_document(path: str, encoding: str = "auto") -> Document:
     if path.lower().endswith(".epub"):
         try:
             original, enc = _read_epub(path), "epub"
+        except RuntimeError as e:          # 암호(DRM)·지원하지 않는 압축
+            raise DecodeError("암호가 걸렸거나 지원하지 않는 방식으로 압축된 EPUB이라 읽을 수 없습니다.") from e
         except (zipfile.BadZipFile, ET.ParseError, KeyError) as e:
             raise DecodeError("EPUB 파일 또는 내부 목차가 손상되었습니다.") from e
     else:

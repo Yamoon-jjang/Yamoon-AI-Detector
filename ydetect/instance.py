@@ -45,6 +45,11 @@ class Instance:
             self.owned = False
 
 
+def is_app_title(title: str) -> bool:
+    """판독기 앱 창의 제목인지. 사용설명서도 같은 이름으로 시작하므로 구별한다."""
+    return title.startswith(APP_TITLE) and "사용 설명서" not in title
+
+
 def find_window():
     """Find the dedicated browser window, including minimized windows."""
     u = ctypes.WinDLL("user32", use_last_error=True)
@@ -63,7 +68,7 @@ def find_window():
         cls = ctypes.create_unicode_buffer(128)
         u.GetWindowTextW(hwnd, title, len(title))
         u.GetClassNameW(hwnd, cls, len(cls))
-        if title.value.startswith(APP_TITLE) and (cls.value.startswith("Chrome_WidgetWin_") or cls.value == "MozillaWindowClass"):
+        if is_app_title(title.value) and (cls.value.startswith("Chrome_WidgetWin_") or cls.value == "MozillaWindowClass"):
             matches.append(hwnd)
             return False
         return True

@@ -173,16 +173,14 @@ def aggregate(units: list[dict], profile: Profile, sensitivity: str, has_direct:
     share_sus = share_ai + share_mixed
     need_run = max(3, math.ceil(0.005 * n))
     style_wide = False
-    if share_ai >= 0.5 and prob >= th["ai"]:
-        v = "ai"
+    if share_ai >= 0.5 and prob >= th["ai"] and (has_direct or n > 2):
+        v = "ai"               # 구간이 1~2개뿐인 짧은 글은 직접 증거가 없으면 아래에서 혼합까지만
     elif has_direct and share_sus >= 0.5:
         v = "ai"
     elif share_sus >= 0.10 or (run >= need_run and share_sus >= 0.02):
         v = "mixed"
     elif has_direct:
         v = "mixed"            # 챗봇 잔재는 AI 손을 거친 흔적이지만, 한 줄로 글 전체를 AI로 보지는 않는다
-    elif n <= 2 and share_ai >= 0.5:
-        v = "mixed"            # 아주 짧은 글: 혼합까지만
     elif ai_rate >= 0.30:
         # 흔적 표현은 적어도 글 전체 문체가 AI 쪽(AI 번역·AI 교정에서 흔함) → 숫자와 판정이 어긋나지 않게 혼합
         v, style_wide = "mixed", True

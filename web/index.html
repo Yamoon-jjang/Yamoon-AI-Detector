@@ -900,7 +900,7 @@ async function openResult(id,keepTab){
   show("result");renderScore();renderTabs();renderPanel();scrollTo(0,0);
 }
 $("#bBack").onclick=$("#bNew").onclick=()=>{history.replaceState(null,"","#");show("home");scrollTo(0,0)};
-$("#bReport").onclick=()=>post("/api/open-report",{id:cur});
+$("#bReport").onclick=async()=>{const r=await post("/api/open-report",{id:cur});if(r.error)toast(r.error);refresh()};
 
 function renderScore(){
   const s=res.summary, st=res.stats, v=s.verdict, p=s.ai_rate??s.prob;
@@ -934,7 +934,8 @@ function renderScore(){
   if(s.style_wide)$("#vChk").innerHTML+=`<div class="rnote">AI가 즐겨 쓰는 흔적 표현은 적지만 글 전체의 문체가 AI 쪽입니다. 번역·교정 또는 사람의 문체에서도 나타날 수 있습니다.</div>`;
   $("#vDirect").innerHTML=s.direct_evidence?`<span class="direct">챗봇 답변형 표현 ${s.direct_evidence}건: 문맥 확인 필요</span>`:"";
   const trNote=res.options.translation_mode?`<div class="rnote" style="background:var(--pri2)"><b>번역 소설 설정으로 판독했습니다.</b> 기존 번역투 완화 판독을 적용했습니다. <b>원작의 작성 주체는 판별할 수 없습니다.</b>${s.alt_rate!=null?` 번역문을 그대로 보면 의심도 <b>${scoreFmt(s.alt_rate)}</b>(${esc(VSHORT[s.alt_verdict]||"")})입니다. <b>AI로 번역·교정했는지</b> 알아보려면 이 값을 보거나 번역 소설을 끄고 판독하세요.`:""}</div>`:"";
-  $("#vWarn").innerHTML=s.reason==="no_body"?"":trNote+(s.score_model?`<div class="warnb">제한된 한국어 소설 자료에서 보정한 문체 지수입니다. 미탐지·오탐지 가능성이 있으며 작성 주체를 확정하지 않습니다.</div>`:res.profile_calibrated?"":`<div class="warnb">아직 데이터로 보정하지 않은 임시 기준값입니다. 오판을 줄이도록 높게 잡았으며, [정확도 시험]으로 기준을 맞춰 갈 예정입니다.</div>`);
+  const se=(ST.jobs.find(j=>j.id===cur)||{}).save_error;
+  $("#vWarn").innerHTML=(se?`<div class="warnb">${esc(se)}</div>`:"")+(s.reason==="no_body"?"":trNote+(s.score_model?`<div class="warnb">제한된 한국어 소설 자료에서 보정한 문체 지수입니다. 미탐지·오탐지 가능성이 있으며 작성 주체를 확정하지 않습니다.</div>`:res.profile_calibrated?"":`<div class="warnb">아직 데이터로 보정하지 않은 임시 기준값입니다. 오판을 줄이도록 높게 잡았으며, [정확도 시험]으로 기준을 맞춰 갈 예정입니다.</div>`));
   $("#optNote").textContent=`민감도 ${({strict:"엄격",normal:"보통",lenient:"관대"})[res.options.sensitivity]}${res.options.translation_mode?" · 번역 소설":""}`;
   $("#trN").textContent=res.traces.filter(t=>t.category!=="human").length;
 }
@@ -1151,9 +1152,9 @@ function renderMetric(){
 }
 
 /* 정확도 시험 */
-$("#bEval").onclick=async()=>{$("#mAbout").classList.remove("show");await post("/api/eval-reset");$("#evBody").innerHTML="";$("#mEval").classList.add("show")};
+$("#bEval").onclick=async()=>{$("#mAbout").classList.remove("show");const r=await post("/api/eval-reset");if(!r.running)$("#evBody").innerHTML="";$("#mEval").classList.add("show")};
 $("#bEvalClose").onclick=()=>$("#mEval").classList.remove("show");
-$("#bEvalPick").onclick=()=>$("#inEval").click();
+$("#bEvalPick").onclick=async()=>{if((await api("/api/eval")).state==="running"){toast("정확도 시험이 진행 중입니다. 끝난 뒤 다시 시작해 주세요.");return}$("#inEval").click()};
 $("#inEval").onchange=async e=>{
   const fs=[...e.target.files].filter(f=>/\.(txt|epub)$/i.test(f.name));e.target.value="";
   $("#evBody").innerHTML=`<p>파일 ${fs.length}개를 준비하는 중…</p>`;
