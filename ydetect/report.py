@@ -154,30 +154,30 @@ def render(res: dict, original: str) -> str:
     deg = prob * 360
     return f"""<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>판독 보고서 - {_e(res['file'])}</title>
 <style>
-body{{font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;background:#f4f5f7;color:#222;margin:0;padding:24px}}
-.box{{background:#fff;border:1px solid #e3e5e8;border-radius:12px;padding:20px 24px;margin:0 auto 16px;max-width:1100px}}
+body{{font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;background:#eceff8;color:#1b2130;margin:0;padding:24px}}
+.box{{background:#fff;border:1px solid #cbd2e0;border-radius:10px;padding:20px 24px;margin:0 auto 16px;max-width:1100px}}
 .top{{display:flex;gap:28px;align-items:center}}
-.gauge{{width:150px;height:150px;border-radius:50%;background:conic-gradient({col} {deg}deg,#e6e8eb 0);display:flex;align-items:center;justify-content:center;flex:none}}
+.gauge{{width:150px;height:150px;border-radius:50%;background:conic-gradient({col} {deg}deg,#e1e6f1 0);display:flex;align-items:center;justify-content:center;flex:none}}
 .gauge div{{width:118px;height:118px;border-radius:50%;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center}}
 .gauge b{{font-size:34px}} .gauge small{{color:#777}}
 h1{{font-size:22px;margin:0 0 8px;color:{col}}} h1 small{{color:#666;font-size:14px;font-weight:normal}}
 .chip{{display:inline-block;border:1px solid #ddd;border-radius:14px;padding:3px 10px;margin:2px;font-size:13px;color:#555}}
 .chip.red{{border-color:#d63838;color:#d63838}}
 .sr{{display:grid;grid-template-columns:220px 1fr 50px;gap:10px;align-items:center;font-size:13px;margin:4px 0}}
-.bar{{height:8px;background:#e6e8eb;border-radius:4px;overflow:hidden}} .bar div{{height:8px;border-radius:4px}}
+.bar{{height:8px;background:#e1e6f1;border-radius:4px;overflow:hidden}} .bar div{{height:8px;border-radius:4px}}
 .stack{{display:flex;height:14px;border-radius:7px;overflow:hidden;margin:10px 0}}
 .legend span{{display:inline-block;margin:4px 14px 4px 0;font-size:13px}} .legend i{{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}}
 .warn{{background:#fff7e0;border:1px solid #f0d58a;border-radius:8px;padding:8px 12px;font-size:13px;margin-top:10px}}
 .note{{font-size:12px;color:#777;margin-top:8px}}
 .tabs input{{display:none}} .tabs label{{display:inline-block;padding:8px 16px;cursor:pointer;border-bottom:3px solid transparent;font-weight:bold;color:#777}}
-#t1:checked~.l1,#t2:checked~.l2,#t3:checked~.l3{{border-color:#3b5bdb;color:#222}}
+#t1:checked~.l1,#t2:checked~.l2,#t3:checked~.l3{{border-color:#2e62c4;color:#222}}
 .pane{{display:none;padding-top:12px}} #t1:checked~.p1,#t2:checked~.p2,#t3:checked~.p3{{display:block}}
-.card{{border:1px solid #e3e5e8;border-left:4px solid var(--c);border-radius:10px;padding:12px 16px;margin:10px 0}}
+.card{{border:1px solid #cbd2e0;border-left:4px solid var(--c);border-radius:10px;padding:12px 16px;margin:10px 0}}
 .ch{{display:flex;gap:8px;align-items:center}} .ch .no{{color:#999}} .tag{{background:var(--c);color:#fff;border-radius:10px;padding:1px 8px;font-size:12px}}
 .sev{{font-size:11px;color:#777;border:1px solid #ccc;border-radius:6px;padding:0 5px}} .cnt{{margin-left:auto;font-size:13px;color:#555}}
 .exp{{margin:6px 0 2px}} .src{{font-size:12px;color:#888;margin-bottom:6px}}
-.ex{{display:block;background:#f6f7f8;border-radius:6px;padding:5px 10px;margin:4px 0;color:#333;text-decoration:none;font-size:14px}}
-.pn{{color:#999;font-size:12px;margin-right:6px}} .more{{font-size:12px;color:#3b5bdb}}
+.ex{{display:block;background:#f7f9fd;border-radius:6px;padding:5px 10px;margin:4px 0;color:#333;text-decoration:none;font-size:14px}}
+.pn{{color:#999;font-size:12px;margin-right:6px}} .more{{font-size:12px;color:#2e62c4}}
 .para{{display:flex;gap:10px;margin:6px 0}} .pb{{flex:none;width:44px;height:22px;border-radius:6px;color:#fff;font-size:12px;text-align:center;line-height:22px}}
 .pb.ghost{{background:none}} .pt{{line-height:1.9;padding:2px 6px;border-radius:4px;white-space:pre-wrap}}
 .fine-review{{background:#fff1c7;box-shadow:inset 0 -1px #dc9912}} .mk{{border-bottom:2px solid var(--c)}} .hm{{border-bottom:2px dotted var(--c)}}

@@ -39,6 +39,22 @@ LOG = os.path.join(HOME, "오류기록.txt")
 UPLOAD = tempfile.mkdtemp(prefix="YamoonAIDetector_upload_")
 
 
+LATEST_URL = "https://github.com/Yamoon-jjang/Yamoon-AI-Detector/releases/latest"
+
+
+def read_build() -> dict | None:
+    """배포본에만 들어 있는 빌드 번호·만든 때·소스 표시(build.json). 없으면 시험본."""
+    try:
+        with open(os.path.join(ROOT, "build.json"), encoding="utf-8") as f:
+            d = json.load(f)
+        return {"no": int(d["no"]), "utc": int(d["utc"]), "sha": str(d["sha"])[:8]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+BUILD = read_build()
+
+
 def log_error(text: str):
     try:
         with open(LOG, "a", encoding="utf-8") as f:
@@ -431,11 +447,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._file(os.path.join(WEB, "index.html"), "text/html; charset=utf-8")
             if p == "/themes.css":
                 return self._file(os.path.join(WEB, "themes.css"), "text/css; charset=utf-8")
+            if p == "/app.svg":
+                return self._file(os.path.join(WEB, "app.svg"), "image/svg+xml")
             if p == "/api/state":
-                return self._json({"version": __version__, "ready": S.engine_ready, "settings": S.settings(),
+                return self._json({"version": __version__, "build": BUILD, "ready": S.engine_ready, "settings": S.settings(),
                                    "running": bool(S.worker and S.worker.is_alive()),
                                    "jobs": [job_public(S.jobs[i]) for i in S.order if i in S.jobs],
-                                   "eval": {k: v for k, v in S.eval_state.items() if k != "result"},
+                                   "eval": {k: v for k, v in S.eval_state.items() if k not in ("result", "files")},
                                    "calibrated": False})
             m = re.match(r"^/api/result/([\w-]+)$", p)
             if m:
@@ -564,6 +582,10 @@ class Handler(BaseHTTPRequestHandler):
                         open_in_os(cand)
                         return self._json({"ok": True})
                 return self._json({"error": "사용설명서 파일이 없습니다"}, 404)
+            if p == "/api/open-latest":
+                import webbrowser
+                webbrowser.open(LATEST_URL)
+                return self._json({"ok": True})
             if p == "/api/stop":
                 with S.lock:
                     if S.worker and S.worker.is_alive():
@@ -590,8 +612,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(S.settings())
             if p == "/api/open-out":
                 out = S.settings()["out_dir"]
-                os.makedirs(out, exist_ok=True)
-                open_in_os(out)
+                try:
+                    os.makedirs(out, exist_ok=True)
+                    open_in_os(out)
+                except OSError:
+                    log_error(traceback.format_exc())
+                    return self._json({"error": "결과 폴더를 열 수 없습니다. [옵션]에서 결과 폴더를 바꿔 주세요."}, 500)
                 return self._json({"ok": True})
             if p == "/api/open-report":
                 j = S.jobs.get(json.loads(self._body() or b"{}").get("id"))
@@ -603,7 +629,7 @@ class Handler(BaseHTTPRequestHandler):
                             j["save_error"] = None
                         except OSError as e:
                             log_error(traceback.format_exc())
-                            return self._json({"error": f"보고서를 저장하지 못했습니다({e.strerror or e}). 정보 창에서 결과 폴더를 바꿔 주세요."}, 500)
+                            return self._json({"error": f"보고서를 저장하지 못했습니다({e.strerror or e}). [옵션]에서 결과 폴더를 바꿔 주세요."}, 500)
                     open_in_os(j["report"])
                 return self._json({"ok": True})
             if p == "/api/export-csv":
@@ -617,9 +643,13 @@ class Handler(BaseHTTPRequestHandler):
                 for j in done:
                     w.writerow(csv_row(j))
                 out = S.settings()["out_dir"]
-                os.makedirs(out, exist_ok=True)
                 path = os.path.join(out, CSV_PREFIX + time.strftime("%Y%m%d-%H%M%S") + ".csv")
-                write_atomic(path, "\ufeff" + buf.getvalue())
+                try:
+                    os.makedirs(out, exist_ok=True)
+                    write_atomic(path, "\ufeff" + buf.getvalue())
+                except OSError as e:
+                    log_error(traceback.format_exc())
+                    return self._json({"error": f"표를 저장하지 못했습니다({e.strerror or e}). [옵션]에서 결과 폴더를 바꿔 주세요."}, 500)
                 open_in_os(path)
                 return self._json({"path": path, "rows": len(done)})
             if p == "/api/out-stats":
