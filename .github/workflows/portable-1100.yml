@@ -32,14 +32,22 @@ jobs:
       YDETECT_WORKERS: '2'
     steps:
       - uses: actions/checkout@v4
-      - name: Verify version and restore exact v1.0.5 runtime
+      - name: Verify version and restore runtime from latest release
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           if (!(Select-String -Quiet -SimpleMatch '"1.1.0.0"' ydetect/__init__.py)) { throw 'Expected v1.1.0.0 source' }
-          $zip = Join-Path $env:RUNNER_TEMP 'runtime105.zip'
-          Invoke-WebRequest -Uri 'https://github.com/Yamoon-jjang/Yamoon-AI-Detector/releases/download/v1.0.5/Yamoon-AI-Detector-v1.0.5-Windows-Portable.zip' -OutFile $zip
-          if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne '4c51c561b7f6d3cf3b204000d560c2ee1a8c41f59c6a4139335de2659f3bdc65') { throw 'Runtime SHA256 mismatch' }
+          # 실행 환경(runtime)은 최신 릴리스 파일에서 가져온다. 옛 릴리스를 지워도 빌드가 되게 하고, GitHub이 적어 둔 확인값과 대조한다.
+          $rel = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Latest release lookup failed' }
+          $asset = @($rel.assets | Where-Object { $_.name -like 'Yamoon-AI-Detector-v*-Windows-Portable.zip' })[0]
+          if (!$asset -or !$asset.digest) { throw 'Runtime asset not found' }
+          $zip = Join-Path $env:RUNNER_TEMP 'runtime.zip'
+          Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip
+          if (('sha256:' + (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()) -ne $asset.digest) { throw 'Runtime SHA256 mismatch' }
+          Write-Host "Runtime from $($asset.name)"
           Expand-Archive -Path $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'portable')
           $root = Join-Path $env:RUNNER_TEMP 'portable/YamoonAIDetector'
           $runtime = Join-Path $root 'runtime'
