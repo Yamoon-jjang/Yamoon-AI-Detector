@@ -13,6 +13,55 @@ import threading
 
 from playwright.sync_api import sync_playwright
 
+def check_windows(page):
+    """옵션·정보·비우기 창, 테마, 파일 목록 단추, 안내, 낮은 창에서의 판독 단추."""
+    shown=lambda i:page.evaluate("i=>document.getElementById(i).classList.contains('show')",i)
+    page.locator("#bBack").click()
+    page.locator("#bAbout").click()
+    assert page.locator("#abVer").inner_text() in page.locator("#aboutVer").inner_text()
+    assert page.locator("#abBuild").inner_text()
+    box=page.locator("#mAbout .mbox").bounding_box()
+    assert round(box["width"])==480 and 440<=box["height"]<=530,box
+    assert page.evaluate("(()=>{const a=document.querySelector('.ab');return a.scrollHeight<=a.clientHeight+1})()"),"정보 창 글이 잘림"
+    page.keyboard.press("Enter")
+    assert not shown("mAbout")
+    page.locator("#bOpt").click()
+    page.wait_for_function("document.querySelector('#outStat').textContent.includes('파일')")
+    assert page.locator("#aboutOut").inner_text()
+    page.locator("#bClearOut").click()
+    page.wait_for_function("document.getElementById('mClear').classList.contains('show')")
+    assert "판독목록_*.csv" in page.locator("#mClear").inner_text()
+    page.keyboard.press("Escape")
+    assert shown("mOpt") and not shown("mClear")
+    page.locator("#bEval").click()
+    page.wait_for_function("document.getElementById('mEval').classList.contains('show')")
+    page.locator("#mEval [data-close]").click()
+    assert not shown("mEval") and not shown("mOpt")
+    for key in ("paper","slate","dark","contrast","light"):
+        page.locator("#bTheme").click()
+        page.locator(f'[data-th="{key}"]').click()
+        page.wait_for_function("k=>ST.settings.theme===k",arg=key)
+        assert page.evaluate("document.querySelector('meta[name=theme-color]').content===getComputedStyle(document.documentElement).getPropertyValue('--bar').trim()")
+    page.locator("#inFile").set_input_files({"name":"표.docx","mimeType":"application/octet-stream","buffer":b"x"})
+    page.wait_for_function("document.querySelector('#toast').textContent.includes('TXT')")
+    page.set_viewport_size({"width":1240,"height":620})
+    b=page.locator("#bRun").bounding_box()
+    assert b["y"]+b["height"]<=620,b
+    page.set_viewport_size({"width":1280,"height":900})
+    # 주기적 갱신(0.7초) 사이에 눌러도 × 단추가 듣는다
+    n=page.evaluate("ST.jobs.length")
+    x=page.locator("#files .x").first.bounding_box()
+    page.mouse.move(x["x"]+6,x["y"]+8);page.mouse.down();page.wait_for_timeout(900);page.mouse.up()
+    page.wait_for_function("n=>ST.jobs.length===n-1",arg=n)
+    # 모두 비우기까지
+    page.locator("#bOpt").click()
+    page.wait_for_function("!document.querySelector('#bClearOut').disabled")
+    page.locator("#bClearOut").click()
+    page.wait_for_function("document.getElementById('mClear').classList.contains('show')")
+    page.locator("#bClearYes").click()
+    page.wait_for_function("document.querySelector('#outStat').textContent.includes('없음')")
+    page.locator("#bOptClose").click()
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--app-dir",type=Path,default=Path(__file__).resolve().parents[1])
@@ -44,7 +93,7 @@ def main():
                 errors=[]
                 page.on("pageerror",lambda e:errors.append(str(e)))
                 page.goto(url)
-                page.wait_for_function("document.querySelector('#ver').textContent.startsWith('v1.0.')")
+                page.wait_for_function("document.querySelector('#ver').textContent.startsWith('v1.')")
                 text=("🚪 나는 창고의 문을 열었다. 그는 숨을 깊이 들이켰다. 바람이 내 얼굴을 스쳤다.\r\n\r\n"*12)
                 page.locator("#inFile").set_input_files({"name":"한글 %20 시험.txt","mimeType":"text/plain","buffer":text.encode("utf-16-be")})
                 page.wait_for_selector("#encSelect",state="visible")
@@ -102,9 +151,10 @@ def main():
                 assert page.locator("#paras .fineReview").count()>0
                 page.locator('#tabs button[data-t="sum"]').click()
                 assert "정밀 검토" in page.locator("#view").inner_text()
+                check_windows(page)
                 assert not errors,errors
                 browser.close()
-                print("PASS: error recovery, Korean/astral text and highlights, metrics, per-file encoding, exact review spans, filter, browser JS")
+                print("PASS: error recovery, Korean/astral text and highlights, metrics, per-file encoding, exact review spans, filter, browser JS, windows, themes, list clicks")
         finally:
             proc.terminate()
             proc.wait(timeout=15)

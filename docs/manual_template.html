@@ -6,9 +6,9 @@
 <title>글탐정 · 야문 AI 문장 판독기 v{VER} 사용 설명서</title>
 <style>
   :root{
-    --bg:#ffffff; --panel:#f6f8fb; --line:#e5e7eb; --text:#1f2937; --muted:#4b5563;
-    --accent:#27407a; --accent-soft:#e8edf7; --warn:#a65f05; --warn-soft:#fff6e6; --ok:#16774c; --ok-soft:#eaf6ef;
-    --ai:#c0302a; --mid:#a65f05; --hu:#16774c; --seal:#c23b2e; --code:#f3f4f6;
+    --bg:#ffffff; --panel:#f7f9fd; --line:#cbd2e0; --text:#1f2937; --muted:#4b5563;
+    --accent:#2e62c4; --accent-soft:#e0e9fa; --warn:#a65f05; --warn-soft:#fff6e6; --ok:#16774c; --ok-soft:#eaf6ef;
+    --ai:#c0302a; --mid:#a65f05; --hu:#16774c; --code:#f3f4f6;
   }
   @media (prefers-color-scheme: dark){
     :root{
@@ -25,8 +25,7 @@
   header .in{max-width:1180px;margin:0 auto;padding:30px 20px;display:flex;gap:22px;align-items:center}
   header h1{margin:0;font-size:29px;line-height:1.3}
   header p{margin:6px 0 0;color:var(--muted)}
-  .logo{width:64px;height:64px;flex:none;border-radius:14px;background:var(--seal);color:#fff;font-size:32px;font-weight:800;display:flex;align-items:center;justify-content:center;
-        box-shadow:inset 0 0 0 3px rgba(255,255,255,.25),inset 0 0 0 6px var(--seal),inset 0 0 0 7px rgba(255,255,255,.35)}
+  .logo{width:64px;height:64px;flex:none}
   .wrap{max-width:1180px;margin:0 auto;padding:0 20px;display:grid;grid-template-columns:250px 1fr;gap:40px}
   nav{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:24px 0}
   nav b{display:block;font-size:14px;color:var(--muted);margin:14px 0 6px}
@@ -69,7 +68,7 @@
 </head>
 <body>
 <header><div class="in">
-  <div class="logo" aria-hidden="true">야</div>
+  <svg class="logo" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect x="20" y="10" width="76" height="104" rx="10" fill="#fff" stroke="#2f5aa8" stroke-width="7"/><g fill="#2f5aa8"><rect x="33" y="30" width="50" height="6" rx="3"/><rect x="33" y="45" width="50" height="6" rx="3"/><rect x="33" y="75" width="22" height="6" rx="3"/><rect x="33" y="90" width="22" height="6" rx="3"/></g><rect x="33" y="60" width="38" height="6" rx="3" fill="#c23b2e"/><rect x="63" y="63" width="56" height="56" rx="13" fill="#c23b2e" stroke="#fff" stroke-width="4"/><path fill="#fff" d="M84.6 76.7C79.6 76.7 75.9 81.3 75.9 88.5C75.9 95.8 79.6 100.4 84.6 100.4C89.6 100.4 93.2 95.8 93.2 88.5C93.2 81.3 89.6 76.7 84.6 76.7ZM84.6 81.1C87.0 81.1 88.7 83.7 88.7 88.5C88.7 93.5 87.0 96.1 84.6 96.1C82.1 96.1 80.5 93.5 80.5 88.5C80.5 83.7 82.1 81.1 84.6 81.1ZM96.8 74.5V107.5H101.6V95.7H106.1V91.8H101.6V86.0H106.1V82.2H101.6V74.5Z"/></svg>
   <div>
     <h1>글탐정 <span style="font-size:20px;font-weight:600;color:var(--muted)">· 야문 AI 문장 판독기 v{VER}</span></h1>
     <p style="margin:2px 0 0;font-weight:700">사용 설명서</p>
@@ -143,7 +142,7 @@ Windows가 <b>"Windows의 PC 보호"</b> 창을 띄우면 <span class="btn">추�
 
 <h2 id="quick">3. 3분 만에 써 보기</h2>
 <div class="flow"><span>exe 실행</span><i>→</i><span>파일을 창에 끌어다 놓기</span><i>→</i><span>민감도 '보통' 그대로</span><i>→</i><span>[AI 문장 판독]</span><i>→</i><span>결과 화면에서 의심도와 안내 문구 확인</span><i>→</i><span>흔적 목록으로 근거 보기</span></div>
-<figure><img src="{IMG_home}" alt="시작 화면"><figcaption>시작 화면 · 왼쪽에서 글을 넣고, 오른쪽은 결과가 어떻게 보이는지 보여 주는 예시입니다(주황색 '예시 화면' 표시)</figcaption></figure>
+<figure><img src="{IMG_home}" alt="시작 화면"><figcaption>시작 화면 · 왼쪽에서 글을 넣고, 오른쪽은 결과가 어떻게 보이는지 보여 주는 예시입니다('예시 화면' 표시)</figcaption></figure>
 
 <h2 id="run">4. 판독하기</h2>
 <h3>4-1. 글 넣기</h3>
@@ -185,7 +184,6 @@ Windows가 <b>"Windows의 PC 보호"</b> 창을 띄우면 <span class="btn">추�
 <div class="part">결과 이해하기<span>숫자 · 문구 · 근거 읽는 법</span></div>
 
 <h2 id="result">5. 결과 화면 한눈에</h2>
-<p class="muted">그림은 화면 구성 예시입니다. v1.0.6에는 인코딩과 판독 범위가 추가로 표시됩니다.</p>
 <figure><img src="{IMG_res}" alt="결과 화면"><figcaption>결과 화면 · 위는 요약, 아래는 문서 보기와 오른쪽 판정 칸</figcaption></figure>
 <ol>
 <li><b>머리줄</b>: 파일 이름, 글자 수·회차·문단·문장 수, 감지된 인코딩, 판독 시간(마우스를 올리면 단계별 시간)</li>
@@ -244,7 +242,6 @@ Windows가 <b>"Windows의 PC 보호"</b> 창을 띄우면 <span class="btn">추�
 <tr><td>① 판정</td><td>문서 전체 지수 또는 선택 구간의 기존 점수와 정밀 문체 신호</td></tr>
 <tr><td>② 근거</td><td>신호 묶음(흔적 패턴·문체 수치)이 판정을 어느 쪽으로 얼마나 밀었는지. 빨강은 AI 쪽, 초록은 사람 쪽</td></tr>
 <tr><td>③ 이유</td><td>근거 수치로 앱이 만든 설명(예: "쉼표 포함 문장 비율 높음 (0.45, 사람 소설 기준 0.25)")</td></tr>
-<tr><td>④ 해설</td><td>LLM 해설은 나중에 선택 기능으로 넣을 예정입니다. 판정에는 영향을 주지 않습니다.</td></tr>
 </table></div>
 <h3>7-3. <span class="tab">흔적 목록</span></h3>
 <figure><img src="{IMG_trace}" alt="흔적 목록"><figcaption>흔적 목록 · 예시를 누르면 문서의 그 자리로 갑니다</figcaption></figure>
@@ -314,7 +311,7 @@ Windows가 <b>"Windows의 PC 보호"</b> 창을 띄우면 <span class="btn">추�
 </ul>
 
 <h2 id="eval">14. 정확도 시험</h2>
-<p>판독기가 실제로 얼마나 맞히는지 재는 점검용 기능입니다. 평소 판독에는 쓰지 않아도 됩니다. <span class="btn">정보</span> → <span class="btn">정확도 시험 열기</span>를 누르고, 다음처럼 담은 상위 폴더를 고르세요.</p>
+<p>판독기가 실제로 얼마나 맞히는지 재는 점검용 기능입니다. 평소 판독에는 쓰지 않아도 됩니다. <span class="btn">옵션</span> → <span class="btn">정확도 시험 열기</span>를 누르고, 다음처럼 담은 상위 폴더를 고르세요.</p>
 <div class="box"><code>시험폴더\사람\</code> 사람이 쓴 글(TXT/EPUB)<br><code>시험폴더\AI\</code> AI가 쓴 글<br><code>시험폴더\혼합\</code> (있으면) 섞인 글<br><span style="color:var(--muted);font-size:15px">파일 이름을 <code>작가이름__제목.txt</code>처럼 쓰면 작가별로 묶어 셉니다.</span></div>
 <div class="table-wrap"><table>
 <tr><th style="width:220px">결과 지표</th><th>뜻</th></tr>
@@ -326,7 +323,7 @@ Windows가 <b>"Windows의 PC 보호"</b> 창을 띄우면 <span class="btn">추�
 <p>실제 화면과 같은 판정을 쓰고, 판정 불가는 따로 셉니다. 오판율 1% 이하를 말하려면 사람 글이 <b>300편 이상</b> 필요합니다(오판 0건 기준). 틀린 판정 목록도 함께 나옵니다.</p>
 
 <h2 id="files">15. 결과 파일</h2>
-<p>판독할 때마다 <b>판독결과</b> 폴더(<span class="btn">결과 폴더</span>)에 두 파일이 저장됩니다. 폴더 위치는 <span class="btn">정보</span>에서 바꿀 수 있습니다.</p>
+<p>판독할 때마다 <b>판독결과</b> 폴더(<span class="btn">결과 폴더</span>)에 두 파일이 저장됩니다. 폴더 위치는 <span class="btn">옵션</span>에서 바꿀 수 있습니다.</p>
 <div class="table-wrap"><table>
 <tr><th style="width:220px">파일</th><th>쓰임</th></tr>
 <tr><td><code>제목.판독.html</code></td><td>결과를 한 장으로 담은 보고서. 브라우저로 열어 보관·인쇄합니다(<span class="btn">보고서 열기</span>와 같음).</td></tr>
@@ -336,7 +333,7 @@ Windows가 <b>"Windows의 PC 보호"</b> 창을 띄우면 <span class="btn">추�
 <p>시작 화면 '판독한 글' 표 위, 또는 결과 화면의 판독한 글 단추 줄 끝의 <span class="btn">표로 내보내기(CSV)</span>를 누르면 판독한 모든 글을 한 줄씩 표로 저장해 엑셀로 엽니다. 파일은 결과 폴더에 <code>판독목록_날짜-시각.csv</code>로 저장됩니다.</p>
 <p>담기는 값: 파일, 판정, AI 문체 의심도, AI 의심 구간 비중, 흔적 근거·문체만·판정 불가 비중, 번역문 그대로 의심도(번역 소설을 켰을 때), 글자·회차·문장 수, 의심 문장, 흔적 표현 수와 1000자당 빈도, 사람 신호, 챗봇 잔재, 민감도, 번역 소설, 판독 시간·시각.</p>
 <h3>15-2. 결과 내역 비우기</h3>
-<p>판독할수록 보고서가 쌓여 폴더가 커집니다. <span class="btn">정보</span>에 지금 쌓인 보고서 수와 크기(예: 보고서 120개 · 85MB)가 나오고, 옆의 <span class="btn">결과 내역 비우기</span>로 한 번에 지울 수 있습니다.</p>
+<p>판독할수록 보고서가 쌓여 폴더가 커집니다. <span class="btn">옵션</span>에 지금 쌓인 파일 수와 크기(예: 파일 120개 · 85MB)가 나오고, 옆의 <span class="btn">결과 내역 비우기</span>로 한 번에 지울 수 있습니다.</p>
 <ul>
 <li>판독기가 만든 <code>*.판독.html</code>, <code>*.판독.json</code>, <code>판독목록_*.csv</code>만 지웁니다. 결과 폴더 안의 다른 파일과 폴더는 건드리지 않습니다.</li>
 <li>"판독한 글 목록도 함께 비우기"를 체크하면(기본) 시작 화면 목록의 판독 끝난 글도 함께 빠집니다. 체크를 끄면 목록은 남고, 그 글에서 <span class="btn">보고서 열기</span>를 누르면 보고서를 다시 만들어 엽니다.</li>
@@ -345,7 +342,7 @@ Windows가 <b>"Windows의 PC 보호"</b> 창을 띄우면 <span class="btn">추�
 <div class="box warn"><b>개인정보 주의</b><br>보고서에는 판독한 글이 그대로 들어 있습니다. 프로그램 폴더를 통째로 압축해 남에게 줄 때는 <code>판독결과</code>와 <code>창설정_…</code> 폴더를 빼세요.</div>
 
 <h2 id="theme">16. 테마</h2>
-<p><span class="btn">테마</span>에서 <b>맑은 흰색</b>(기본), <b>종이</b>, <b>푸른 회색</b>, <b>어두운 테마</b>, <b>고대비</b>를 고를 수 있습니다. 고른 테마는 다음 실행 때도 씁니다. 모든 테마는 글자와 바탕의 밝기 대비가 웹 접근성 기준(본문 4.5:1 이상)을 넘도록 맞춰 두어, 흐린 안내 글자나 배지 글자도 묻히지 않습니다.</p>
+<p><span class="btn">테마</span>에서 <b>청회색</b>(기본), <b>미색</b>, <b>하늘색</b>, <b>어두운 색</b>, <b>고대비</b>를 고를 수 있습니다. 청회색·미색·어두운 색은 야문 클린리더·파일 정리기·Novel Translator와 같은 색입니다. 고른 테마는 다음 실행 때도 씁니다. 모든 테마는 글자와 바탕의 밝기 대비가 웹 접근성 기준(본문 4.5:1 이상)을 넘도록 맞춰 두어, 흐린 안내 글자나 배지 글자도 묻히지 않습니다.</p>
 
 <div class="part">판독 원리<span>무엇을 보고 어떻게 판정하나</span></div>
 
@@ -402,8 +399,6 @@ Windows가 <b>"Windows의 PC 보호"</b> 창을 띄우면 <span class="btn">추�
 <p>아니요. 판독은 모두 PC 안에서 합니다. 화면을 띄우는 브라우저 창도 PC 안의 판독기에만 연결됩니다.</p>
 <p class="q">Q. 같은 글을 다시 판독하면 결과가 바뀌나요?</p>
 <p>같은 옵션이면 언제나 같은 결과가 나옵니다. 코어 수가 다른 PC에서도 같습니다.</p>
-<p class="q">Q. LLM 해설은 언제 생기나요?</p>
-<p>선택 기능으로 검토 중입니다. 넣더라도 판정에는 영향을 주지 않습니다.</p>
 
 <h2 id="trouble">19. 상황별 문제 해결</h2>
 <div class="table-wrap"><table>
@@ -415,8 +410,8 @@ Windows가 <b>"Windows의 PC 보호"</b> 창을 띄우면 <span class="btn">추�
 <tr><td>글자가 깨져 보임</td><td>TXT 파일을 선택한 뒤 실제 인코딩을 수동 지정하고 다시 판독하세요. UTF-16/32는 LE·BE를 확인하세요. Windows CP949 사용자 정의 문자를 보존하여 읽습니다. 자동으로 판단할 수 없는 레거시 인코딩이 있습니다. 필요하면 원본이 아닌 복사본을 UTF-8로 변환해 사용하세요.</td></tr>
 <tr><td>회차가 하나로 나옴</td><td>회차 제목이 "제12장", "第12章", "Chapter 12", "12화" 같은 형식인지 보세요. 특이한 형식이면 알려 주세요.</td></tr>
 <tr><td>판독 중지가 늦음</td><td>확인 창에서 <span class="btn">판독 중지</span>를 누르면 1~2초 안에 멈춥니다. 오래 멈추지 않으면 창을 닫았다가 다시 여세요.</td></tr>
-<tr><td>"보고서를 저장하지 못했습니다"</td><td>결과 폴더가 없어졌거나 쓸 수 없는 상태입니다. <span class="btn">정보</span>에서 결과 폴더를 바꾼 뒤 결과 화면의 <span class="btn">보고서 열기</span>를 누르면 다시 저장합니다. 판독 결과는 그대로 남아 있습니다.</td></tr>
-<tr><td>결과 폴더가 너무 커짐</td><td><span class="btn">정보</span> → <span class="btn">결과 내역 비우기</span>(15-2)</td></tr>
+<tr><td>"보고서를 저장하지 못했습니다"</td><td>결과 폴더가 없어졌거나 쓸 수 없는 상태입니다. <span class="btn">옵션</span>에서 결과 폴더를 바꾼 뒤 결과 화면의 <span class="btn">보고서 열기</span>를 누르면 다시 저장합니다. 판독 결과는 그대로 남아 있습니다.</td></tr>
+<tr><td>결과 폴더가 너무 커짐</td><td><span class="btn">옵션</span> → <span class="btn">결과 내역 비우기</span>(15-2)</td></tr>
 <tr><td>설정을 처음 상태로</td><td><code>YamoonAIDetector.ini</code>를 지웁니다.</td></tr>
 <tr><td>화면 글자가 너무 작거나 큼</td><td>창을 누른 채 <code>Ctrl</code> + 마우스 휠(또는 <code>Ctrl</code> + <code>+</code>/<code>-</code>)로 확대·축소합니다.</td></tr>
 </table></div>
@@ -424,7 +419,7 @@ Windows가 <b>"Windows의 PC 보호"</b> 창을 띄우면 <span class="btn">추�
 <h2 id="buttons">20. 버튼·설정 찾아보기</h2>
 <div class="table-wrap"><table>
 <tr><th style="width:230px">자리</th><th>버튼·설정</th></tr>
-<tr><td>위쪽 오른쪽</td><td><span class="btn">결과 폴더</span> 보고서 폴더 열기 · <span class="btn">설명서</span> 이 설명서 · <span class="btn">테마</span> 화면 색 · <span class="btn">정보</span> 버전·결과 폴더 바꾸기·결과 내역 비우기·정확도 시험</td></tr>
+<tr><td>위쪽 오른쪽</td><td><span class="btn">결과 폴더</span> 보고서 폴더 열기 · <span class="btn">옵션</span> 결과 폴더 바꾸기·결과 내역 비우기·정확도 시험 · <span class="btn">설명서</span> 이 설명서 · <span class="btn">테마</span> 화면 색 · <span class="btn">정보</span> 버전·빌드 번호·최신 배포본 확인</td></tr>
 <tr><td>시작 화면 왼쪽</td><td>입력 칸 · <span class="btn">파일 올리기</span> · <span class="btn">폴더 올리기</span> · <span class="btn">모두 삭제</span> · 파일 목록(× 빼기, 한 번 누르면 선택·요약, 두 번 누르면 결과) · 민감도 · 번역 소설 · <span class="btn">AI 문장 판독</span></td></tr>
 <tr><td>시작 화면 오른쪽</td><td>판독 전: 예시 화면 · 판독 후: 판독 결과 요약, <span class="btn">결과 자세히 보기</span></td></tr>
 <tr><td>진행 화면</td><td>판독 순서 · 진행률 · 구간 지도 · 지금 살펴보는 부분 · <span class="btn">판독 중지</span></td></tr>
@@ -469,6 +464,7 @@ Windows가 <b>"Windows의 PC 보호"</b> 창을 띄우면 <span class="btn">추�
 </table></div>
 
 <h2 id="history">23. 버전 기록</h2>
+<div class="box"><b>1.1.0.0</b> (2026-12-25)<br>· 화면을 야문 클린리더·파일 정리기·Novel Translator와 같은 색·상자·단추 모양으로 새로 구성. 단계 표시, 의심도 눈금, 구간 지도, 근거 밑줄은 그대로<br>· <span class="btn">옵션</span> 신설: 결과 폴더 바꾸기, 결과 내역 비우기, 정확도 시험을 정보 창에서 옮김. <span class="btn">정보</span> 창에 빌드 번호와 최신 배포본 확인 추가<br>· 파일 목록에서 가끔 누른 것이 듣지 않던 일이 없도록 보완, 넣을 수 없는 파일·열 수 없는 폴더·연결 끊김 안내 추가<br>· 결과 내역 비우기 확인 창에 내보낸 표(CSV)도 지워진다는 안내 추가<br>· 판독 모델·점수 계산·판정 기준 변경 없음</div>
 <div class="box"><b>1.0.10</b> (2026-12-22)<br>· 평범한 문장("말씀하신 이야기" 등)을 챗봇 말투로 보던 경우를 줄이고, 구간이 1~2개뿐인 짧은 글은 직접 증거나 높은 문체 지수가 없으면 혼합까지만 판정<br>· 창을 최소화하거나 가려 두어도 판독기가 꺼지지 않음, 사용설명서 창과 판독기 창 구별<br>· 보고서를 저장하지 못해도 판독 결과 유지(<span class="btn">보고서 열기</span>로 다시 저장), 목록을 비운 뒤에도 같은 이름의 다른 글 보고서를 덮어쓰지 않음<br>· 제어문자가 몇 개 섞인 한글 TXT 읽기, 결과 폴더 이름의 % 지원, 정확도 시험 이어 보기<br>· 판독 모델·문체 지수 계산 변경 없음</div>
 <div class="box"><b>1.0.9</b> (2026-12-17)<br>· 붙여넣기: 공백·소개·요약 제외 본문 500자 이상 접수, 부족한 입력 보존<br>· 소개·요약만 있는 파일은 본문 없음으로 안내(기존 제외 정책 유지)<br>· Windows 단일 실행: 아이콘 재실행 시 기존 창 복원, 이중 서버 실행 방지<br>· 판독 엔진·인코딩·파일 구간 기준 변경 없음</div>
 <div class="box"><b>1.0.8</b> (2026-12-17)<br>· 문체·문법 결합 문서 지수, 판단 유보, 정확한 부분 검토 범위 표시 및 집계<br>· 기존 인코딩·소개/요약 제외·번역 소설 설정 유지<br>· 화면 시작과 엔진 준비 분리, 선택적 언어모델 모듈의 지연 로딩<br>· 제한된 검증 결과와 한계를 안내합니다.</div>
